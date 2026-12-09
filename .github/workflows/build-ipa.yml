@@ -1,0 +1,331 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label (macos-26-intel uses latest Xcode 26 / iOS 26 SDK)"
+        required: false
+        default: "macos-26-intel"
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-26
+          - macos-15-intel
+      run_tests:
+        description: "Run MailBoxCoreTests natively on macOS before packaging (no iOS Simulator boot)"
+        required: false
+        default: false
+        type: boolean
+      capture_screenshots:
+        description: "Capture light & dark UI screenshots on iOS Simulator (DEBUG fixture mode)"
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Show Xcode and macOS environment
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+
+      - name: Cache XcodeGen binary
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/xcodegen-2.49.0
+          key: xcodegen-universal-2.49.0
+
+      - name: Install XcodeGen
+        run: |
+          XCODEGEN_VERSION="2.49.0"
+          XCODEGEN_SHA256="ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53"
+          CACHE_DIR="$HOME/.cache/xcodegen-${XCODEGEN_VERSION}"
+          BIN_DIR="$CACHE_DIR/xcodegen/bin"
+          if [ ! -x "$BIN_DIR/xcodegen" ]; then
+            rm -rf "$CACHE_DIR"
+            mkdir -p "$CACHE_DIR"
+            ZIP_PATH="${RUNNER_TEMP:-/tmp}/xcodegen-${XCODEGEN_VERSION}.zip"
+            curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o "$ZIP_PATH"
+            printf '%s  %s\n' "$XCODEGEN_SHA256" "$ZIP_PATH" | shasum -a 256 -c -
+            unzip -q "$ZIP_PATH" -d "$CACHE_DIR"
+            rm -f "$ZIP_PATH"
+            chmod +x "$BIN_DIR/xcodegen"
+          fi
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+          "$BIN_DIR/xcodegen" --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            .spm-cache
+          key: spm-ios-${{ runner.os }}-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            spm-ios-${{ runner.os }}-
+
+      - name: Resolve SwiftPM dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project MailBox.xcodeproj \
+            -scheme MailBox \
+            -clonedSourcePackagesDirPath .spm-cache
+
+      - name: Run unit tests on macOS (hostless Core tests)
+        if: ${{ github.event_name == 'push' || inputs.run_tests != false }}
+        run: |
+          ARCH="$(uname -m)"
+          echo "Running MailBoxCoreTests natively on macOS (${ARCH}) without iOS Simulator"
+          xcodebuild test \
+            -project MailBox.xcodeproj \
+            -scheme MailBoxCoreTests \
+            -destination "platform=macOS,arch=${ARCH}" \
+            -derivedDataPath build/CoreTestDerivedData \
+            -clonedSourcePackagesDirPath .spm-cache \
+            ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM=""
+
+      - name: Build unsigned Release app for iOS device
+        run: |
+          xcodebuild build \
+            -project MailBox.xcodeproj \
+            -scheme MailBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            -clonedSourcePackagesDirPath .spm-cache \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS=""
+
+      - name: Package unsigned IPA
+        id: package
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/MailBox.app"
+          test -d "$APP_PATH"
+          python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            SAFE_REF="${GITHUB_REF_NAME//\//-}"
+            IPA_NAME="MailBox-${SAFE_REF}.ipa"
+          else
+            SHORT_SHA="${GITHUB_SHA:0:7}"
+            IPA_NAME="MailBox-${SHORT_SHA}.ipa"
+          fi
+          SHA_NAME="${IPA_NAME}.sha256"
+
+          rm -rf dist
+          mkdir -p dist
+          python3 scripts/package_ipa.py "$APP_PATH" "dist/$IPA_NAME" --sha256 "dist/$SHA_NAME"
+
+          ls -lh "dist/$IPA_NAME"
+          cat "dist/$SHA_NAME"
+          SHA256_HEX="$(awk '{print $1}' "dist/$SHA_NAME")"
+
+          {
+            echo "ipa_name=$IPA_NAME"
+            echo "sha_name=$SHA_NAME"
+            echo "ipa_path=dist/$IPA_NAME"
+            echo "sha_path=dist/$SHA_NAME"
+            echo "sha256_hex=$SHA256_HEX"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: MailBox-unsigned-ipa
+          path: |
+            ${{ steps.package.outputs.ipa_path }}
+            ${{ steps.package.outputs.sha_path }}
+          retention-days: 14
+
+      - name: Publish bare IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA_NAME: ${{ steps.package.outputs.ipa_name }}
+          SHA_NAME: ${{ steps.package.outputs.sha_name }}
+          IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+          SHA_PATH: ${{ steps.package.outputs.sha_path }}
+          SHA256_HEX: ${{ steps.package.outputs.sha256_hex }}
+        run: |
+          NOTES="Automated unsigned pure-STORE IPA build (run ${{ github.run_id }}, commit ${{ github.sha }}). Format: ZIP_STORED (method=0, zero extra fields, SideStore/SideSign compatible). SHA-256: ${SHA256_HEX}. Download ${IPA_NAME} directly without unzipping."
+
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$IPA_PATH" "$SHA_PATH" --clobber
+              gh release edit "$TAG" --notes "$NOTES" --target "${{ github.sha }}"
+            else
+              gh release create "$TAG" "$IPA_PATH" "$SHA_PATH" \
+                --title "MailBox ${TAG}" \
+                --notes "$NOTES" \
+                --target "${{ github.sha }}"
+            fi
+          else
+            TAG="latest"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$IPA_PATH" "$SHA_PATH" --clobber
+              gh release edit "$TAG" --notes "$NOTES" --target "${{ github.sha }}"
+            else
+              gh release create "$TAG" "$IPA_PATH" "$SHA_PATH" \
+                --title "MailBox Latest Unsigned IPA" \
+                --notes "$NOTES" \
+                --prerelease \
+                --target "${{ github.sha }}"
+            fi
+
+            gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+              if [ "$asset" = "$IPA_NAME" ] || [ "$asset" = "$SHA_NAME" ]; then
+                continue
+              fi
+              case "$asset" in
+                MailBox*.ipa|MailBox*.ipa.sha256)
+                  gh release delete-asset "$TAG" "$asset" -y
+                  ;;
+              esac
+            done
+          fi
+
+      - name: Capture light & dark UI screenshots on iOS Simulator
+        if: ${{ inputs.capture_screenshots == true }}
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          for rt, devs in sorted(data.items(), reverse=True):
+              if "iOS" not in rt:
+                  continue
+              for d in devs:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      print(d["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          ')
+          echo "Capturing UI screenshots on simulator UDID: $SIM_ID"
+          trap 'xcrun simctl shutdown "$SIM_ID" >/dev/null 2>&1 || true' EXIT
+
+          xcodebuild build \
+            -project MailBox.xcodeproj \
+            -scheme MailBox \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath build/SimDerivedData \
+            -clonedSourcePackagesDirPath .spm-cache \
+            CODE_SIGNING_ALLOWED=NO
+
+          SIM_APP="build/SimDerivedData/Build/Products/Debug-iphonesimulator/MailBox.app"
+          test -d "$SIM_APP"
+
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          xcrun simctl status_bar "$SIM_ID" override \
+            --time "09:41" \
+            --batteryState charged \
+            --batteryLevel 100 \
+            --wifiBars 3 \
+            --cellularMode active \
+            --cellularBars 4 || true
+          xcrun simctl install "$SIM_ID" "$SIM_APP"
+
+          cat <<'SWIFT' > /tmp/check_nonblack.swift
+          import AppKit
+          import Foundation
+
+          guard CommandLine.arguments.count > 1 else {
+              fputs("missing image path\n", stderr)
+              exit(2)
+          }
+          let path = CommandLine.arguments[1]
+          guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                let rep = NSBitmapImageRep(data: data),
+                rep.pixelsWide > 0, rep.pixelsHigh > 0 else {
+              fputs("failed to decode image: \(path)\n", stderr)
+              exit(2)
+          }
+          let w = rep.pixelsWide
+          let h = rep.pixelsHigh
+          let stepX = max(1, w / 36)
+          let stepY = max(1, h / 64)
+          var total = 0
+          var nonBlack = 0
+          for y in stride(from: 0, to: h, by: stepY) {
+              for x in stride(from: 0, to: w, by: stepX) {
+                  if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                      total += 1
+                      if (c.redComponent + c.greenComponent + c.blueComponent) > 0.08 {
+                          nonBlack += 1
+                      }
+                  }
+              }
+          }
+          let ratio = total > 0 ? Double(nonBlack) / Double(total) : 0.0
+          print(String(format: "%.4f", ratio))
+          exit(ratio >= 0.30 ? 0 : 1)
+          SWIFT
+          swiftc -O /tmp/check_nonblack.swift -o /tmp/check_nonblack
+
+          mkdir -p dist/screenshots
+          for appearance in light dark; do
+            xcrun simctl ui "$SIM_ID" appearance "$appearance"
+            for screen in pairing mailboxes list detail; do
+              xcrun simctl terminate "$SIM_ID" moe.cong.mailbox >/dev/null 2>&1 || true
+              sleep 1
+              xcrun simctl launch "$SIM_ID" moe.cong.mailbox -UITEST_SCREENSHOT_MODE -UITEST_SCREEN "$screen"
+              sleep 3
+              OUT_PNG="dist/screenshots/${screen}-${appearance}.png"
+              READY=0
+              for attempt in $(seq 1 8); do
+                xcrun simctl io "$SIM_ID" screenshot "$OUT_PNG"
+                if RATIO=$(/tmp/check_nonblack "$OUT_PNG"); then
+                  echo "${screen}-${appearance}: rendered (attempt ${attempt}, nonBlack=${RATIO})"
+                  READY=1
+                  break
+                fi
+                echo "${screen}-${appearance}: waiting for frame (attempt ${attempt}, nonBlack=${RATIO:-0})"
+                sleep 2
+              done
+              if [ "$READY" -ne 1 ]; then
+                echo "ERROR: ${screen}-${appearance} remained blank/black after 8 attempts" >&2
+                exit 1
+              fi
+              if [ "$screen" = "detail" ]; then
+                sleep 2
+                xcrun simctl io "$SIM_ID" screenshot "$OUT_PNG"
+              fi
+              test -s "$OUT_PNG"
+            done
+          done
+
+          ls -lh dist/screenshots
+          PNG_COUNT=$(find dist/screenshots -maxdepth 1 -name '*.png' | wc -l | tr -d ' ')
+          test "$PNG_COUNT" -eq 8
+
+      - name: Upload UI screenshots artifact
+        if: ${{ inputs.capture_screenshots == true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: MailBox-ui-screenshots
+          path: dist/screenshots/*.png
+          retention-days: 14
