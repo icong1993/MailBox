@@ -4,9 +4,14 @@ struct MessageRowView: View {
     let message: MessageEntity
     let threadCount: Int
     let origin: ForwardOrigin
+    var now: Date = Date()
+    var isVIP: Bool = false
     var onCopied: ((String) -> Void)? = nil
+    var onOTPCopied: ((String) -> Void)? = nil
 
     var body: some View {
+        let urgency = message.urgencyState(now: now, isVIP: isVIP)
+
         HStack(alignment: .top, spacing: 9) {
             // 未读蓝点（经典 Apple Mail 左侧指示器）
             Circle()
@@ -23,6 +28,19 @@ struct MessageRowView: View {
                         .font(.system(size: 15.5, weight: message.isRead ? .medium : .bold))
                         .foregroundStyle(MailTheme.ink)
                         .lineLimit(1)
+
+                    if urgency.showsHighImportanceBadge {
+                        Text("高重要")
+                            .font(.system(size: 10, weight: message.isRead ? .semibold : .bold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                message.isRead ? MailTheme.urgentMutedBg : MailTheme.urgentBg,
+                                in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            )
+                            .foregroundStyle(message.isRead ? MailTheme.urgentMutedFg : MailTheme.urgentFg)
+                            .fixedSize()
+                    }
 
                     if message.isStarred {
                         Image(systemName: "flag.fill")
@@ -71,12 +89,33 @@ struct MessageRowView: View {
                     .lineLimit(2)
 
                 if !message.keyInfo.isEmpty {
-                    KeyInfoBadgesView(keyInfo: message.keyInfo, compact: true, onCopied: onCopied)
-                        .padding(.top, 3)
+                    KeyInfoBadgesView(
+                        keyInfo: message.keyInfo,
+                        compact: true,
+                        freshOTPLabel: urgency.freshOTPAgeLabel,
+                        onCopied: onCopied,
+                        onOTPCopied: onOTPCopied
+                    )
+                    .padding(.top, 3)
                 }
             }
         }
         .padding(.vertical, 6)
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) {
+            if let barColor = MailTheme.color(for: urgency.accentBar) {
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 0,
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 2,
+                    topTrailingRadius: 2,
+                    style: .continuous
+                )
+                .fill(barColor)
+                .frame(width: 3)
+                .padding(.vertical, 4)
+            }
+        }
         .contentShape(Rectangle())
     }
 }

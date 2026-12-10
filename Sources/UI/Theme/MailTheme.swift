@@ -70,6 +70,65 @@ enum MailTheme {
             : UIColor(red: 0.08, green: 0.33, blue: 0.72, alpha: 1)
     })
 
+    static let otpFreshBg = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 0.169, green: 0.471, blue: 0.918, alpha: 1) // #2B78EA
+            : UIColor(red: 0.114, green: 0.424, blue: 0.878, alpha: 1) // #1D6CE0
+    })
+
+    static let otpFreshFg = Color.white
+
+    static let urgentBg = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 0.239, green: 0.114, blue: 0.110, alpha: 1) // #3D1D1C
+            : UIColor(red: 0.988, green: 0.910, blue: 0.902, alpha: 1) // #FCE8E6
+    })
+
+    static let urgentFg = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 1.000, green: 0.557, blue: 0.522, alpha: 1) // #FF8E85
+            : UIColor(red: 0.722, green: 0.169, blue: 0.133, alpha: 1) // #B82B22
+    })
+
+    static let urgentMutedBg = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 0.165, green: 0.114, blue: 0.118, alpha: 1) // #2A1D1E
+            : UIColor(red: 0.961, green: 0.925, blue: 0.922, alpha: 1) // #F5ECEB
+    })
+
+    static let urgentMutedFg = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 0.729, green: 0.478, blue: 0.459, alpha: 1) // #BA7A75
+            : UIColor(red: 0.600, green: 0.333, blue: 0.314, alpha: 1) // #995550
+    })
+
+    static let urgentBarOTP = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 0.298, green: 0.604, blue: 1.000, alpha: 1) // #4C9AFF
+            : UIColor(red: 0.114, green: 0.424, blue: 0.878, alpha: 1) // #1D6CE0
+    })
+
+    static let urgentBarHigh = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 0.941, green: 0.384, blue: 0.337, alpha: 1) // #F06256
+            : UIColor(red: 0.851, green: 0.282, blue: 0.196, alpha: 1) // #D94832
+    })
+
+    static let vipGold = Color(uiColor: UIColor { tc in
+        tc.userInterfaceStyle == .dark
+            ? UIColor(red: 0.961, green: 0.753, blue: 0.267, alpha: 1) // #F5C044
+            : UIColor(red: 0.788, green: 0.541, blue: 0.000, alpha: 1) // #C98A00
+    })
+
+    static func color(for bar: MessageAccentBar) -> Color? {
+        switch bar {
+        case .none: return nil
+        case .freshOTP: return urgentBarOTP
+        case .highImportance: return urgentBarHigh
+        case .vip: return vipGold
+        }
+    }
+
     static let warnBg = Color(uiColor: UIColor { tc in
         tc.userInterfaceStyle == .dark
             ? UIColor(red: 0.26, green: 0.19, blue: 0.08, alpha: 1)

@@ -39,12 +39,18 @@ struct SettingsView: View {
                         .autocorrectionDisabled()
                 }
 
-                Section("交互与通知") {
+                Section {
                     Picker("撤销发送延迟", selection: $session.undoSendSeconds) {
                         Text("关闭").tag(0)
                         Text("5 秒").tag(5)
                         Text("8 秒").tag(8)
                         Text("10 秒").tag(10)
+                    }
+
+                    Picker("复制验证码后", selection: $session.otpCopyAction) {
+                        ForEach(OTPCopyAction.allCases) { action in
+                            Text(action.displayName).tag(action)
+                        }
                     }
 
                     Toggle("后台刷新新焦点邮件本地通知", isOn: $session.notifyImportantInBackground)
@@ -53,6 +59,10 @@ struct SettingsView: View {
                                 Task { _ = await app.backgroundSync.requestNotificationPermission() }
                             }
                         }
+                } header: {
+                    Text("交互与通知")
+                } footer: {
+                    Text(session.otpCopyAction.subtitle)
                 }
 
                 Section("Cloudflare 助手管理") {

@@ -760,4 +760,196 @@ final class MailBoxTests: XCTestCase {
         let testRes = try JSONDecoder().decode(BarkTestResponse.self, from: Data("{\"ok\":true}".utf8))
         XCTAssertTrue(testRes.ok)
     }
+
+    func testMessageUrgencyAndFreshOTPWindow() throws {
+        let baseDate = try XCTUnwrap(DateFormatting.parseISO8601("2026-12-10T03:00:00.000Z"))
+
+        func makeEntity(
+            id: String = "msg-1",
+            direction: MessageDirection = .inbound,
+            receivedOffset: TimeInterval = -10,
+            code: String? = "849201",
+            importance: MailImportance? = .normal,
+            isRead: Bool = false,
+            archivedAt: String? = nil
+        ) -> MessageEntity {
+            let base = makeSummaryDTO(
+                id: id,
+                isRead: isRead,
+                archivedAt: archivedAt
+            )
+            let dto = V1MessageSummaryDTO(
+                id: base.id,
+                syncSeq: base.syncSeq,
+                threadId: base.threadId,
+                direction: direction,
+                receivedAt: DateFormatting.toISO8601(baseDate.addingTimeInterval(receivedOffset)),
+                updatedAt: base.updatedAt,
+                fromAddress: base.fromAddress,
+                fromName: base.fromName,
+                toAddress: base.toAddress,
+                subject: base.subject,
+                snippet: base.snippet,
+                summary: base.summary,
+                keyInfo: KeyInfo(verificationCode: code, amount: nil, deadline: nil, trackingNumber: nil),
+                category: base.category,
+                importance: importance,
+                confidence: base.confidence,
+                action: base.action,
+                path: base.path,
+                escalated: base.escalated,
+                dmarc: base.dmarc,
+                digested: base.digested,
+                hasRaw: base.hasRaw,
+                hasAttachments: base.hasAttachments,
+                isRead: isRead,
+                isStarred: base.isStarred,
+                archivedAt: archivedAt,
+                snoozedUntil: base.snoozedUntil
+            )
+            return MessageEntity(from: dto)
+        }
+
+        // 新鲜验证码时间窗边界
+        XCTAssertEqual(makeEntity(receivedOffset: -10).freshOTPAgeLabel(now: baseDate), "刚刚")
+        XCTAssertEqual(makeEntity(receivedOffset: -120).freshOTPAgeLabel(now: baseDate), "2分钟前")
+        XCTAssertEqual(makeEntity(receivedOffset: -599).freshOTPAgeLabel(now: baseDate), "9分钟前")
+        XCTAssertNil(makeEntity(receivedOffset: -600).freshOTPAgeLabel(now: baseDate))
+        XCTAssertEqual(makeEntity(receivedOffset: 30).freshOTPAgeLabel(now: baseDate), "刚刚")
+        XCTAssertNil(makeEntity(receivedOffset: 120).freshOTPAgeLabel(now: baseDate))
+
+        // 出站、已归档、空验证码不视为新鲜验证码
+        XCTAssertNil(makeEntity(direction: .outbound, receivedOffset: -10).freshOTPAgeLabel(now: baseDate))
+        XCTAssertNil(makeEntity(receivedOffset: -10, archivedAt: "2026-12-10T02:59:59.000Z").freshOTPAgeLabel(now: baseDate))
+        XCTAssertNil(makeEntity(receivedOffset: -10, code: nil).freshOTPAgeLabel(now: baseDate))
+        XCTAssertNil(makeEntity(receivedOffset: -10, code: "   ").freshOTPAgeLabel(now: baseDate))
+
+        // 竖条优先级与已读撤条规则
+        let freshHighUnread = makeEntity(receivedOffset: -90, code: "123456", importance: .high, isRead: false)
+            .urgencyState(now: baseDate, isVIP: true)
+        XCTAssertTrue(freshHighUnread.hasFreshOTP)
+        XCTAssertEqual(freshHighUnread.freshOTPAgeLabel, "1分钟前")
+        XCTAssertEqual(freshHighUnread.accentBar, .freshOTP)
+        XCTAssertFalse(freshHighUnread.showsHighImportanceBadge)
+
+        let freshRead = makeEntity(receivedOffset: -90, code: "123456", importance: .high, isRead: true)
+            .urgencyState(now: baseDate, isVIP: true)
+        XCTAssertTrue(freshRead.hasFreshOTP)
+        XCTAssertEqual(freshRead.accentBar, .none)
+        XCTAssertFalse(freshRead.showsHighImportanceBadge)
+
+        let expiredHighUnread = makeEntity(receivedOffset: -700, code: "123456", importance: .high, isRead: false)
+            .urgencyState(now: baseDate, isVIP: true)
+        XCTAssertFalse(expiredHighUnread.hasFreshOTP)
+        XCTAssertNil(expiredHighUnread.freshOTPAgeLabel)
+        XCTAssertEqual(expiredHighUnread.accentBar, .highImportance)
+        XCTAssertTrue(expiredHighUnread.showsHighImportanceBadge)
+
+        let highRead = makeEntity(receivedOffset: -700, code: nil, importance: .high, isRead: true)
+            .urgencyState(now: baseDate)
+        XCTAssertEqual(highRead.accentBar, .none)
+        XCTAssertTrue(highRead.showsHighImportanceBadge)
+
+        let normalUnread = makeEntity(receivedOffset: -700, code: nil, importance: .normal, isRead: false)
+            .urgencyState(now: baseDate)
+        XCTAssertEqual(normalUnread.accentBar, .none)
+        XCTAssertFalse(normalUnread.showsHighImportanceBadge)
+
+        let vipUnread = makeEntity(receivedOffset: -700, code: nil, importance: .normal, isRead: false)
+            .urgencyState(now: baseDate, isVIP: true)
+        XCTAssertEqual(vipUnread.accentBar, .vip)
+    }
+
+    func testOTPCopyActionPersistenceAndToastFormatting() throws {
+        // Codable 编解码
+        for action in OTPCopyAction.allCases {
+            let encoded = try JSONEncoder().encode(action)
+            let decoded = try JSONDecoder().decode(OTPCopyAction.self, from: encoded)
+            XCTAssertEqual(decoded, action)
+            XCTAssertFalse(action.displayName.isEmpty)
+            XCTAssertFalse(action.subtitle.isEmpty)
+        }
+
+        // UserDefaults 默认值、写入与非法值回退
+        let suiteName = "moe.cong.mailbox.tests.otp.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        XCTAssertEqual(SessionManager.loadOTPCopyAction(defaults: defaults), .markRead)
+        SessionManager.saveOTPCopyAction(.archive, defaults: defaults)
+        XCTAssertEqual(SessionManager.loadOTPCopyAction(defaults: defaults), .archive)
+        SessionManager.saveOTPCopyAction(.copyOnly, defaults: defaults)
+        XCTAssertEqual(SessionManager.loadOTPCopyAction(defaults: defaults), .copyOnly)
+        defaults.set("unexpected_value", forKey: SessionManager.otpCopyActionDefaultsKey)
+        XCTAssertEqual(SessionManager.loadOTPCopyAction(defaults: defaults), .markRead)
+
+        // Toast 文案覆盖
+        let unreadActive = MessageEntity(from: makeSummaryDTO(id: "m1", isRead: false, archivedAt: nil))
+        let readActive = MessageEntity(from: makeSummaryDTO(id: "m2", isRead: true, archivedAt: nil))
+        let unreadArchived = MessageEntity(from: makeSummaryDTO(id: "m3", isRead: false, archivedAt: "2026-12-08T02:00:00.000Z"))
+        let readArchived = MessageEntity(from: makeSummaryDTO(id: "m4", isRead: true, archivedAt: "2026-12-08T02:00:00.000Z"))
+
+        XCTAssertEqual(SyncEngine.otpCopyToastMessage(code: "849201", for: unreadActive, action: .copyOnly), "已复制验证码 849201")
+        XCTAssertEqual(SyncEngine.otpCopyToastMessage(code: "849201", for: unreadActive, action: .markRead), "已复制验证码 849201 · 已标为已读")
+        XCTAssertEqual(SyncEngine.otpCopyToastMessage(code: "849201", for: readActive, action: .markRead), "已复制验证码 849201")
+        XCTAssertEqual(SyncEngine.otpCopyToastMessage(code: "849201", for: unreadActive, action: .archive), "已复制验证码 849201 · 已归档")
+        XCTAssertEqual(SyncEngine.otpCopyToastMessage(code: "849201", for: unreadArchived, action: .archive), "已复制验证码 849201 · 已标为已读")
+        XCTAssertEqual(SyncEngine.otpCopyToastMessage(code: "849201", for: readArchived, action: .archive), "已复制验证码 849201")
+    }
+
+    @MainActor
+    func testArchiveAndMarkReadNoOpsRollbackAndDualMutations() async throws {
+        let db = try MailDatabase(path: nil)
+        let unreadMsg = MessageEntity(from: makeSummaryDTO(id: "m-unread", syncSeq: 1, isRead: false, archivedAt: nil))
+        let readMsg = MessageEntity(from: makeSummaryDTO(id: "m-read", syncSeq: 2, isRead: true, archivedAt: nil))
+        let archivedReadMsg = MessageEntity(
+            from: makeSummaryDTO(id: "m-arch", syncSeq: 3, isRead: true, archivedAt: "2026-12-08T02:00:00.000Z")
+        )
+        try db.applySyncBatch(updated: [unreadMsg, readMsg, archivedReadMsg], deletedIds: [], newSeq: 3)
+
+        // 验证同封邮件可同时排队 patchRead 与 patchArchive 且互不覆盖
+        try db.enqueuePendingMutation(messageId: unreadMsg.id, kind: .patchRead, boolValue: true)
+        try db.enqueuePendingMutation(
+            messageId: unreadMsg.id,
+            kind: .patchArchive,
+            boolValue: true,
+            stringValue: "2026-12-10T03:00:00.000Z"
+        )
+        let queued = try db.fetchPendingMutations()
+        XCTAssertEqual(queued.count, 2)
+        XCTAssertEqual(Set(queued.compactMap(\.mutationKind)), [.patchRead, .patchArchive])
+        try db.clearPendingMutation(messageId: unreadMsg.id, kind: .patchRead)
+        XCTAssertEqual(try db.fetchPendingMutations().map(\.mutationKind), [.patchArchive])
+        try db.clearPendingMutation(messageId: unreadMsg.id)
+        XCTAssertEqual(try db.pendingMutationsCount(), 0)
+
+        #if DEBUG
+        let demoSession = SessionManager(screenshotDemo: true)
+        let engine = SyncEngine(database: db, session: demoSession, enableNetworkMonitor: false)
+
+        // 短路无网络请求路径
+        try await engine.applyOTPCopyAction(for: unreadMsg, action: .copyOnly)
+        try await engine.applyOTPCopyAction(for: readMsg, action: .markRead)
+        try await engine.applyOTPCopyAction(for: archivedReadMsg, action: .archive)
+        XCTAssertEqual(try db.fetchMessage(id: unreadMsg.id)?.isRead, false)
+
+        // 未配置客户端（非可重试离线错误）会触发 archiveAndMarkRead 异常并自动回滚本地状态
+        do {
+            try await engine.archiveAndMarkRead(unreadMsg)
+            XCTFail("Expected MailAPIError.notConfigured")
+        } catch let error as MailAPIError {
+            if case .notConfigured = error {
+                // expected
+            } else {
+                XCTFail("Unexpected MailAPIError: \(error)")
+            }
+        }
+        let rolledBack = try XCTUnwrap(try db.fetchMessage(id: unreadMsg.id))
+        XCTAssertFalse(rolledBack.isRead)
+        XCTAssertNil(rolledBack.archivedAt)
+        XCTAssertEqual(try db.pendingMutationsCount(), 0)
+        #endif
+    }
 }

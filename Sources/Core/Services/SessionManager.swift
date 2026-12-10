@@ -15,6 +15,7 @@ final class SessionManager {
     private let outlookAliasKey = "mailbox.alias.outlook"
     private let undoDelayKey = "mailbox.undo_send_seconds"
     private let notifyOTPKey = "mailbox.notify.otp"
+    static let otpCopyActionDefaultsKey = "mailbox.otp_copy_action"
 
     var serverURL: String {
         didSet { UserDefaults.standard.set(serverURL, forKey: serverURLKey) }
@@ -34,6 +35,10 @@ final class SessionManager {
 
     var notifyImportantInBackground: Bool {
         didSet { UserDefaults.standard.set(notifyImportantInBackground, forKey: notifyOTPKey) }
+    }
+
+    var otpCopyAction: OTPCopyAction {
+        didSet { Self.saveOTPCopyAction(otpCopyAction) }
     }
 
     private(set) var isAuthenticated: Bool = false
@@ -57,6 +62,7 @@ final class SessionManager {
         self.undoSendSeconds = savedUndo ?? 8
         let savedNotify = UserDefaults.standard.object(forKey: notifyOTPKey) as? Bool
         self.notifyImportantInBackground = savedNotify ?? true
+        self.otpCopyAction = Self.loadOTPCopyAction()
 
         if let ensured = try? keyManager.ensurePublicKeyBase64URL() {
             self.publicKeyBase64URL = ensured.publicKey
@@ -64,6 +70,15 @@ final class SessionManager {
         }
 
         restoreSavedSession()
+    }
+
+    static func loadOTPCopyAction(defaults: UserDefaults = .standard) -> OTPCopyAction {
+        defaults.string(forKey: otpCopyActionDefaultsKey)
+            .flatMap(OTPCopyAction.init(rawValue:)) ?? .markRead
+    }
+
+    static func saveOTPCopyAction(_ action: OTPCopyAction, defaults: UserDefaults = .standard) {
+        defaults.set(action.rawValue, forKey: otpCopyActionDefaultsKey)
     }
 
     var dashboardTokensURL: URL? {
@@ -196,6 +211,7 @@ final class SessionManager {
         self.outlookAlias = "assistant-outlook@example.com"
         self.undoSendSeconds = 8
         self.notifyImportantInBackground = true
+        self.otpCopyAction = .markRead
 
         self.publicKeyBase64URL = "BExamplePublicKeyForScreenshotDemoMode00000000000000000000000000000000000000000000000"
         self.keyStorageKind = .keychainP256

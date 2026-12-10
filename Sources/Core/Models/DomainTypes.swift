@@ -284,3 +284,43 @@ enum MailboxDestination: Hashable, Sendable {
     case digestQueue
     case digestHistory
 }
+
+enum OTPCopyAction: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case copyOnly = "copy_only"
+    case markRead = "mark_read"
+    case archive = "archive"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .copyOnly: return "仅复制"
+        case .markRead: return "自动标为已读"
+        case .archive: return "自动归档"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .copyOnly: return "复制验证码到剪贴板，不修改邮件状态"
+        case .markRead: return "复制验证码后自动将邮件标为已读"
+        case .archive: return "复制验证码后自动标为已读并归档"
+        }
+    }
+}
+
+enum MessageAccentBar: Hashable, Sendable {
+    case none
+    case freshOTP
+    case highImportance
+    case vip
+}
+
+struct MessageUrgencyState: Hashable, Sendable {
+    let hasFreshOTP: Bool
+    let freshOTPAgeLabel: String?
+    let isHighImportance: Bool
+    let isVIP: Bool
+    let accentBar: MessageAccentBar
+    let showsHighImportanceBadge: Bool
+}

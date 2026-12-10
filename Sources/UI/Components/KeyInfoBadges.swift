@@ -4,30 +4,45 @@ import UIKit
 struct KeyInfoBadgesView: View {
     let keyInfo: KeyInfo
     var compact: Bool = true
+    var freshOTPLabel: String? = nil
     var onCopied: ((String) -> Void)? = nil
+    var onOTPCopied: ((String) -> Void)? = nil
 
     var body: some View {
         if !keyInfo.isEmpty {
             HStack(spacing: 6) {
                 if let otp = keyInfo.verificationCode, !otp.isEmpty {
+                    let isFreshOTP = !(freshOTPLabel?.isEmpty ?? true)
                     Button {
                         UIPasteboard.general.string = otp
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onCopied?("已复制验证码 \(otp)")
+                        if let onOTPCopied {
+                            onOTPCopied(otp)
+                        } else {
+                            onCopied?("已复制验证码 \(otp)")
+                        }
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "key.fill")
                                 .font(.system(size: 10, weight: .semibold))
                             Text(otp)
                                 .font(.system(size: compact ? 12 : 13, weight: .bold, design: .monospaced))
+                            if let freshOTPLabel, !freshOTPLabel.isEmpty {
+                                Text("· \(freshOTPLabel)")
+                                    .font(.system(size: compact ? 10.5 : 11.5, weight: .medium))
+                                    .opacity(0.92)
+                            }
                             Image(systemName: "doc.on.doc")
                                 .font(.system(size: 9, weight: .semibold))
-                                .opacity(0.75)
+                                .opacity(isFreshOTP ? 0.85 : 0.75)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, compact ? 3 : 5)
-                        .background(MailTheme.otpBg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .foregroundStyle(MailTheme.otpFg)
+                        .background(
+                            isFreshOTP ? MailTheme.otpFreshBg : MailTheme.otpBg,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                        .foregroundStyle(isFreshOTP ? MailTheme.otpFreshFg : MailTheme.otpFg)
                     }
                     .buttonStyle(.plain)
                 }

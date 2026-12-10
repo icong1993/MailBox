@@ -197,6 +197,20 @@ final class AppContainer {
         )
     }
 
+    func handleOTPCopied(code: String, for message: MessageEntity) {
+        let action = session.otpCopyAction
+        let toast = SyncEngine.otpCopyToastMessage(code: code, for: message, action: action)
+        showToast(toast)
+        guard action != .copyOnly, !isScreenshotDemo else { return }
+        Task {
+            do {
+                try await syncEngine.applyOTPCopyAction(for: message, action: action)
+            } catch {
+                showToast("状态更新失败：\(error.localizedDescription)", isError: true)
+            }
+        }
+    }
+
     private func persistMinimizedDraft(_ draft: ComposeModel?) {
         guard !isScreenshotDemo else { return }
         if let draft, let encoded = try? JSONEncoder().encode(draft) {

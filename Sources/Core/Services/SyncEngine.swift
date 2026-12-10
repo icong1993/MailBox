@@ -265,6 +265,97 @@ final class SyncEngine {
         try? await toggleRead(msg)
     }
 
+    func archiveAndMarkRead(_ msg: MessageEntity) async throws {
+        let needRead = !msg.isRead
+        let needArchive = (msg.archivedAt == nil)
+        guard needRead || needArchive else { return }
+
+        var optimistic = msg
+        if needRead {
+            optimistic.isRead = true
+        }
+        if needArchive {
+            optimistic.archivedAt = DateFormatting.toISO8601(Date())
+        }
+        try database.upsertMessage(optimistic)
+        reloadLocalMetrics()
+
+        do {
+            let updated = try await session.client.patchMessage(
+                id: msg.id,
+                patch: V1PatchMessageRequest(
+                    isRead: needRead ? true : nil,
+                    archived: needArchive ? true : nil
+                )
+            )
+            if needRead {
+                try? database.clearPendingMutation(messageId: msg.id, kind: .patchRead)
+            }
+            if needArchive {
+                try? database.clearPendingMutation(messageId: msg.id, kind: .patchArchive)
+            }
+            if !((try? database.hasPendingMutations(messageId: msg.id)) ?? false) {
+                try database.upsertMessage(MessageEntity(from: updated))
+            }
+            reloadLocalMetrics()
+        } catch let err as MailAPIError where err.isRetryableOfflineError {
+            if needRead {
+                try? database.enqueuePendingMutation(
+                    messageId: msg.id,
+                    kind: .patchRead,
+                    boolValue: true,
+                    lastError: err.localizedDescription
+                )
+            }
+            if needArchive {
+                try? database.enqueuePendingMutation(
+                    messageId: msg.id,
+                    kind: .patchArchive,
+                    boolValue: true,
+                    stringValue: optimistic.archivedAt,
+                    lastError: err.localizedDescription
+                )
+            }
+            reloadLocalMetrics()
+        } catch {
+            if let apiErr = error as? MailAPIError, apiErr.isSessionEnded {
+                session.handleSessionInvalidated(message: apiErr.localizedDescription)
+            }
+            try? database.upsertMessage(msg)
+            reloadLocalMetrics()
+            throw error
+        }
+    }
+
+    static func otpCopyToastMessage(code: String, for msg: MessageEntity, action: OTPCopyAction) -> String {
+        switch action {
+        case .copyOnly:
+            return "已复制验证码 \(code)"
+        case .markRead:
+            return msg.isRead ? "已复制验证码 \(code)" : "已复制验证码 \(code) · 已标为已读"
+        case .archive:
+            if msg.archivedAt == nil {
+                return "已复制验证码 \(code) · 已归档"
+            }
+            if !msg.isRead {
+                return "已复制验证码 \(code) · 已标为已读"
+            }
+            return "已复制验证码 \(code)"
+        }
+    }
+
+    func applyOTPCopyAction(for msg: MessageEntity, action: OTPCopyAction) async throws {
+        switch action {
+        case .copyOnly:
+            return
+        case .markRead:
+            guard !msg.isRead else { return }
+            try await toggleRead(msg)
+        case .archive:
+            try await archiveAndMarkRead(msg)
+        }
+    }
+
     func toggleStar(_ msg: MessageEntity) async throws {
         var optimistic = msg
         optimistic.isStarred.toggle()

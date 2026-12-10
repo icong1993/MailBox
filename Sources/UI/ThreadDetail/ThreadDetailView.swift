@@ -164,6 +164,9 @@ struct ThreadDetailView: View {
         .task(id: initialMessage.id) {
             await loadThread()
         }
+        .onChange(of: app.syncEngine.dataRevision) { _, _ in
+            reloadLocalThread()
+        }
         .sheet(isPresented: $showFeedbackSheet) {
             FeedbackRuleSheet(message: primaryMessage)
         }
@@ -292,9 +295,13 @@ struct ThreadDetailView: View {
                 }
 
                 if !msg.keyInfo.isEmpty {
-                    KeyInfoBadgesView(keyInfo: msg.keyInfo, compact: false) { toast in
-                        app.showToast(toast)
-                    }
+                    KeyInfoBadgesView(
+                        keyInfo: msg.keyInfo,
+                        compact: false,
+                        freshOTPLabel: msg.freshOTPAgeLabel(),
+                        onCopied: { toast in app.showToast(toast) },
+                        onOTPCopied: { otp in app.handleOTPCopied(code: otp, for: msg) }
+                    )
                 }
 
                 HStack(spacing: 8) {

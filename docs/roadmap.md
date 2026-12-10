@@ -63,8 +63,8 @@
 - [x] **服务端偏好页接入 Bark 控制**：在 [ServerSettingsView.swift](../Sources/UI/Settings/ServerSettingsView.swift) 新增 Bark 推送分区，支持配置摘要/日报/静音/自动复制验证码开关及一键测试推送。
 
 ### 3.2 Phase 2：验证码与高优邮件前台快车道（P0）
-- [ ] **列表页时效视觉分层**：在 [MessageRowView.swift](../Sources/UI/MessageList/MessageRowView.swift) 显著标识「高重要」「VIP」及「10 分钟内新鲜验证码」状态，打开焦点收件箱即一眼锁定急件。
-- [ ] **验证码极速流**：支持可选「复制验证码后自动标为已读（或归档）」；焦点收件箱提供一键「等验证码快刷」前台短时自动轮询（每 5 秒同步一次，持续 60 秒或收到新验证码后自动停止）。
+- [x] **列表页时效视觉分层**：在 [MessageRowView.swift](../Sources/UI/MessageList/MessageRowView.swift) 对未读急件显示左缘 3pt 细竖条（10 分钟内新鲜验证码蓝色、高重要邮件橙红色；已读或过期后自动撤条），并在 [KeyInfoBadges.swift](../Sources/UI/Components/KeyInfoBadges.swift) 与列表行内高亮实色新鲜验证码胶囊（附相对时间）及「高重要」徽章，打开焦点收件箱一眼锁定急件。
+- [x] **验证码复制后自动流转**（默认自动标为已读）：在 [SettingsView.swift](../Sources/UI/Settings/SettingsView.swift) 支持切换「复制验证码后」动作（`仅复制` / `自动标为已读` / `自动归档`），在列表与详情页复制验证码后自动复用离线队列完成状态流转；「等验证码快刷」前台轮询本轮暂缓。
 
 ### 3.3 Phase 3：降噪去重、快捷指令与防断档保障（P1）
 

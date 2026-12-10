@@ -2,12 +2,14 @@ import SwiftUI
 
 struct MessageListView: View {
     @Environment(AppContainer.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
 
     let destination: MailboxDestination
     @Binding var selectedMessage: MessageEntity?
     var onOpenMessage: ((MessageEntity) -> Void)? = nil
 
     @State private var messages: [MessageEntity] = []
+    @State private var clockNow: Date = Date()
     @State private var searchText: String = ""
     @State private var unreadOnly: Bool = false
     @State private var selectedCategory: MailCategory? = nil
@@ -56,6 +58,10 @@ struct MessageListView: View {
             || unreadOnly
             || senderFilterAddress != nil
             || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var hasFreshOTPMessages: Bool {
+        messages.contains { $0.urgencyState(now: clockNow).hasFreshOTP }
     }
 
     var body: some View {
@@ -113,6 +119,19 @@ struct MessageListView: View {
             }
         }
         .onAppear { reloadMessages() }
+        .task(id: hasFreshOTPMessages && scenePhase == .active) {
+            guard hasFreshOTPMessages && scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { break }
+                clockNow = Date()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                clockNow = Date()
+            }
+        }
         .onChange(of: app.syncEngine.dataRevision) { _, _ in reloadMessages() }
         .onChange(of: searchText) { _, _ in reloadMessages() }
         .onChange(of: unreadOnly) { _, _ in reloadMessages() }
@@ -153,7 +172,9 @@ struct MessageListView: View {
             message: msg,
             threadCount: app.syncEngine.threadCounts[msg.threadId] ?? 1,
             origin: origin,
-            onCopied: { text in app.showToast(text) }
+            now: clockNow,
+            onCopied: { text in app.showToast(text) },
+            onOTPCopied: { otp in app.handleOTPCopied(code: otp, for: msg) }
         )
 
         Group {
@@ -171,7 +192,8 @@ struct MessageListView: View {
             }
         }
         .listRowBackground(selectedMessage?.id == msg.id ? MailTheme.accent.opacity(0.08) : MailTheme.surface)
-        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 14))
+        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 14))
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 12 }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 Task { try? await app.syncEngine.toggleRead(msg) }
@@ -511,6 +533,7 @@ struct MessageListView: View {
     }
 
     private func reloadMessages() {
+        clockNow = Date()
         let activeSender = senderFilterAddress?.trimmingCharacters(in: .whitespacesAndNewlines)
         let filteringBySender = !(activeSender?.isEmpty ?? true)
         messages = (try? app.database.fetchMessages(

@@ -133,6 +133,61 @@ struct MessageEntity: Codable, FetchableRecord, PersistableRecord, Identifiable,
     var receivedDate: Date {
         DateFormatting.parseISO8601(receivedAt) ?? .distantPast
     }
+
+    static let freshOTPWindowSeconds: TimeInterval = 600
+    static let freshOTPFutureSkewAllowanceSeconds: TimeInterval = 60
+
+    func freshOTPAgeLabel(now: Date = Date()) -> String? {
+        guard messageDirection == .inbound,
+              archivedAt == nil,
+              let code = verificationCode?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !code.isEmpty else {
+            return nil
+        }
+
+        let age = now.timeIntervalSince(receivedDate)
+        guard age >= -Self.freshOTPFutureSkewAllowanceSeconds,
+              age < Self.freshOTPWindowSeconds else {
+            return nil
+        }
+
+        if age < 60 {
+            return "刚刚"
+        }
+        return "\(Int(age / 60))分钟前"
+    }
+
+    func urgencyState(now: Date = Date(), isVIP: Bool = false) -> MessageUrgencyState {
+        let otpLabel = freshOTPAgeLabel(now: now)
+        let freshOTP = (otpLabel != nil)
+        let high = (mailImportance == .high)
+
+        let bar: MessageAccentBar
+        if !isRead && archivedAt == nil {
+            if freshOTP {
+                bar = .freshOTP
+            } else if high {
+                bar = .highImportance
+            } else if isVIP {
+                bar = .vip
+            } else {
+                bar = .none
+            }
+        } else {
+            bar = .none
+        }
+
+        // 新鲜验证码由实色蓝胶囊与蓝竖条作为单一视觉焦点，避免同时叠加红标失焦
+        let showsHighBadge = high && !freshOTP
+        return MessageUrgencyState(
+            hasFreshOTP: freshOTP,
+            freshOTPAgeLabel: otpLabel,
+            isHighImportance: high,
+            isVIP: isVIP,
+            accentBar: bar,
+            showsHighImportanceBadge: showsHighBadge
+        )
+    }
 }
 
 enum DateFormatting {
