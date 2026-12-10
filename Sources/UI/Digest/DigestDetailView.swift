@@ -288,9 +288,11 @@ struct DigestDetailView: View {
                 }
 
                 if !item.keyInfo.isEmpty {
-                    KeyInfoBadgesView(keyInfo: item.keyInfo, compact: true) { msg in
-                        app.showToast(msg)
-                    }
+                    KeyInfoBadgesView(
+                        keyInfo: item.keyInfo,
+                        compact: true,
+                        onCopied: { msg in app.showToast(msg) }
+                    )
                 }
             }
             .padding(14)

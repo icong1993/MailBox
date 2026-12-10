@@ -327,7 +327,7 @@ final class SyncEngine {
         }
     }
 
-    static func otpCopyToastMessage(code: String, for msg: MessageEntity, action: OTPCopyAction) -> String {
+    nonisolated static func otpCopyToastMessage(code: String, for msg: MessageEntity, action: OTPCopyAction) -> String {
         switch action {
         case .copyOnly:
             return "已复制验证码 \(code)"

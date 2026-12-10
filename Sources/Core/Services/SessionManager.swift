@@ -15,7 +15,7 @@ final class SessionManager {
     private let outlookAliasKey = "mailbox.alias.outlook"
     private let undoDelayKey = "mailbox.undo_send_seconds"
     private let notifyOTPKey = "mailbox.notify.otp"
-    static let otpCopyActionDefaultsKey = "mailbox.otp_copy_action"
+    nonisolated static let otpCopyActionDefaultsKey = "mailbox.otp_copy_action"
 
     var serverURL: String {
         didSet { UserDefaults.standard.set(serverURL, forKey: serverURLKey) }
@@ -72,12 +72,12 @@ final class SessionManager {
         restoreSavedSession()
     }
 
-    static func loadOTPCopyAction(defaults: UserDefaults = .standard) -> OTPCopyAction {
+    nonisolated static func loadOTPCopyAction(defaults: UserDefaults = .standard) -> OTPCopyAction {
         defaults.string(forKey: otpCopyActionDefaultsKey)
             .flatMap(OTPCopyAction.init(rawValue:)) ?? .markRead
     }
 
-    static func saveOTPCopyAction(_ action: OTPCopyAction, defaults: UserDefaults = .standard) {
+    nonisolated static func saveOTPCopyAction(_ action: OTPCopyAction, defaults: UserDefaults = .standard) {
         defaults.set(action.rawValue, forKey: otpCopyActionDefaultsKey)
     }
 
