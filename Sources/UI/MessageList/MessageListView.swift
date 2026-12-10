@@ -64,7 +64,55 @@ struct MessageListView: View {
         messages.contains { $0.urgencyState(now: clockNow).hasFreshOTP }
     }
 
+    private var shouldTickFreshOTP: Bool {
+        hasFreshOTPMessages && scenePhase == .active
+    }
+
     var body: some View {
+        observedMessageList
+            .sheet(item: $feedbackTarget) { msg in
+                FeedbackRuleSheet(message: msg)
+            }
+            .confirmationDialog("稍后提醒", isPresented: Binding(
+                get: { snoozeTarget != nil },
+                set: { if !$0 { snoozeTarget = nil } }
+            ), presenting: snoozeTarget) { msg in
+                Button("3 小时后") { applySnooze(msg, hours: 3) }
+                Button("今晚 20:00") { applySnoozeTonight(msg) }
+                Button("明天早上 09:00") { applySnoozeTomorrowMorning(msg) }
+                if msg.snoozedUntil != nil {
+                    Button("取消提醒") { applySnooze(msg, date: nil) }
+                }
+                Button("取消", role: .cancel) {}
+            }
+    }
+
+    private var observedMessageList: some View {
+        messageListContent
+            .onAppear { reloadMessages() }
+            .task(id: shouldTickFreshOTP) {
+                await runFreshOTPClockLoop()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    clockNow = Date()
+                }
+            }
+            .onChange(of: app.syncEngine.dataRevision) { _, _ in reloadMessages() }
+            .onChange(of: searchText) { _, _ in reloadMessages() }
+            .onChange(of: unreadOnly) { _, _ in reloadMessages() }
+            .onChange(of: selectedCategory) { _, _ in reloadMessages() }
+            .onChange(of: senderFilterAddress) { _, _ in reloadMessages() }
+            .onChange(of: destination) { _, _ in
+                selectedCategory = nil
+                unreadOnly = false
+                senderFilterAddress = nil
+                senderFilterLabel = nil
+                reloadMessages()
+            }
+    }
+
+    private var messageListContent: some View {
         List(selection: isEditing ? $multiSelectedIds : .constant(Set<String>())) {
             categoryStrip
                 .listRowInsets(EdgeInsets())
@@ -117,47 +165,6 @@ struct MessageListView: View {
             } else {
                 classicListBottomBar
             }
-        }
-        .onAppear { reloadMessages() }
-        .task(id: hasFreshOTPMessages && scenePhase == .active) {
-            guard hasFreshOTPMessages && scenePhase == .active else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                if Task.isCancelled { break }
-                clockNow = Date()
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                clockNow = Date()
-            }
-        }
-        .onChange(of: app.syncEngine.dataRevision) { _, _ in reloadMessages() }
-        .onChange(of: searchText) { _, _ in reloadMessages() }
-        .onChange(of: unreadOnly) { _, _ in reloadMessages() }
-        .onChange(of: selectedCategory) { _, _ in reloadMessages() }
-        .onChange(of: senderFilterAddress) { _, _ in reloadMessages() }
-        .onChange(of: destination) { _, _ in
-            selectedCategory = nil
-            unreadOnly = false
-            senderFilterAddress = nil
-            senderFilterLabel = nil
-            reloadMessages()
-        }
-        .sheet(item: $feedbackTarget) { msg in
-            FeedbackRuleSheet(message: msg)
-        }
-        .confirmationDialog("稍后提醒", isPresented: Binding(
-            get: { snoozeTarget != nil },
-            set: { if !$0 { snoozeTarget = nil } }
-        ), presenting: snoozeTarget) { msg in
-            Button("3 小时后") { applySnooze(msg, hours: 3) }
-            Button("今晚 20:00") { applySnoozeTonight(msg) }
-            Button("明天早上 09:00") { applySnoozeTomorrowMorning(msg) }
-            if msg.snoozedUntil != nil {
-                Button("取消提醒") { applySnooze(msg, date: nil) }
-            }
-            Button("取消", role: .cancel) {}
         }
     }
 
@@ -530,6 +537,16 @@ struct MessageListView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(MailTheme.divider, lineWidth: 1)
         )
+    }
+
+    @MainActor
+    private func runFreshOTPClockLoop() async {
+        guard shouldTickFreshOTP else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(30))
+            if Task.isCancelled { break }
+            clockNow = Date()
+        }
     }
 
     private func reloadMessages() {
