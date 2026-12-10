@@ -476,6 +476,22 @@ final class MailBoxTests: XCTestCase {
         XCTAssertEqual(decoded.readonly?.trustedAuthservSuffix, "mx.cloudflare.net")
         XCTAssertTrue(decoded.data.validationErrors().isEmpty)
 
+        let notifyOnlyModes = try JSONDecoder().decode([ImmediateDeliveryMode].self, from: Data("[\"notify_only\"]".utf8))
+        XCTAssertEqual(notifyOnlyModes, [.notifyOnly])
+        let encodedNotifyOnlyModes = try String(data: JSONEncoder().encode([ImmediateDeliveryMode.notifyOnly]), encoding: .utf8)
+        XCTAssertEqual(encodedNotifyOnlyModes, "[\"notify_only\"]")
+
+        var notifyOnlySettings = decoded.data
+        notifyOnlySettings.immediateDelivery = .notifyOnly
+        let encodedNotifyOnlySettings = try JSONEncoder().encode(notifyOnlySettings)
+        let roundTripNotifyOnlySettings = try JSONDecoder().decode(ServerSettingsData.self, from: encodedNotifyOnlySettings)
+        XCTAssertEqual(roundTripNotifyOnlySettings.immediateDelivery, .notifyOnly)
+
+        for mode in ImmediateDeliveryMode.allCases {
+            XCTAssertFalse(mode.displayName.isEmpty)
+            XCTAssertFalse(mode.subtitle.isEmpty)
+        }
+
         var bad = decoded.data
         bad.senderName = "   "
         bad.llmModel = "invalid-model"

@@ -69,14 +69,14 @@
 ### 3.3 Phase 3：降噪去重、快捷指令与防断档保障（P1）
 
 #### CF 助手私有仓库
-- [ ] **新增 `notify_only` 投递模式**：在 `immediateDelivery` 增加 `notify_only`——正常识别的焦点邮件仅存入 D1/R2 并秒推 Bark / Telegram，不再向备用邮箱重复发摘要邮件（解析失败/超限等异常兜底仍保留原邮件转发，确保不丢信）。
-- [ ] **已读 / 归档 / 删除联动撤回 Bark 通知**：在 `PATCH /api/v1/messages/:id` 与 `DELETE` 时异步发送 `{ id: msgId, delete: "1" }`，自动清理手机通知中心已处理提醒。
-- [ ] **服务端统一来源别名标签映射**：在服务端配置中维护转发别名到来源标签（如 `Gmail` / `Outlook`）的映射，Bark 与 Telegram 推送直接复用，避免多端重复维护。
+- [x] **新增 `notify_only` 投递模式**：在 `immediateDelivery` 增加 `notify_only`——正常识别的焦点邮件与每日早报仅存入 D1/R2 并秒推 Bark / Telegram，不再向备用邮箱发邮件（解析失败、AI 异常、超限或入库失败等异常兜底仍保留原邮件转发，确保不丢信；同步适配 Web 看板与 [ServerSettingsView.swift](../Sources/UI/Settings/ServerSettingsView.swift)）。
+- [x] **已读 / 归档 / 删除联动撤回 Bark 通知**：在 `/api/v1/messages/*`（含 Web 看板代理路由）的 `PATCH`（已读/归档）、`DELETE` 与 `batch`（`mark_read` / `archive` / `delete`）时异步发送明文顶层 `{ id, delete: "1" }`，按 `barkSummaries` 开关与近 7 天焦点/规则告警范围自动清理手机通知中心已处理提醒。
+- [ ] **服务端统一来源别名标签映射**（本轮暂缓）：在服务端配置中维护转发别名到来源标签（如 `Gmail` / `Outlook`）的映射，Bark 与 Telegram 推送直接复用，避免多端重复维护。
 
 #### MailBox iOS 客户端
-- [ ] **本地 VIP 关注 + 规则联动**：支持将重要发件人或域名加入 VIP，提供独立「VIP 收件箱」及一键同步为 CF 助手「信任直达」规则（确保必推 Bark）；后台刷新本地通知支持「仅提醒 VIP / 验证码 / 高重要」。
-- [ ] **iOS 快捷指令（`AppIntents`）**：在主 Target 原生内置（不新增 Extension、不占 SideStore 3 槽位限额），提供「获取并复制最新验证码」「立即同步高重要未读」指令，可绑定操作按钮、背面轻点或定时自动化。
-- [ ] **SideStore 7 天续签倒计时提醒**：记录最近安装/续签时间，在第 5、6 天发送本地通知提醒续签，防止证书过期导致无法打开 App 造成收信断档。
+- [ ] **本地 VIP 关注 + 规则联动**（本轮暂缓）：支持将重要发件人或域名加入 VIP，提供独立「VIP 收件箱」及一键同步为 CF 助手「信任直达」规则（确保必推 Bark）；后台刷新本地通知支持「仅提醒 VIP / 验证码 / 高重要」。
+- [ ] **iOS 快捷指令（`AppIntents`）**（本轮暂缓）：在主 Target 原生内置（不新增 Extension、不占 SideStore 3 槽位限额），提供「获取并复制最新验证码」「立即同步高重要未读」指令，可绑定操作按钮、背面轻点或定时自动化。
+- [ ] **SideStore 7 天续签倒计时提醒**（本轮暂缓）：记录最近安装/续签时间，在第 5、6 天发送本地通知提醒续签，防止证书过期导致无法打开 App 造成收信断档。
 
 ---
 

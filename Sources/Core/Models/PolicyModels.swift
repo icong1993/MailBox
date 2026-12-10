@@ -303,6 +303,7 @@ enum ImmediateDeliveryMode: String, Codable, CaseIterable, Identifiable, Sendabl
     case summary
     case both
     case forward
+    case notifyOnly = "notify_only"
 
     var id: String { rawValue }
 
@@ -311,6 +312,20 @@ enum ImmediateDeliveryMode: String, Codable, CaseIterable, Identifiable, Sendabl
         case .summary: return "摘要卡片 + 原文附件"
         case .both: return "摘要卡片 + 另转原文"
         case .forward: return "仅转发原邮件"
+        case .notifyOnly: return "仅客户端与通知（不发邮件）"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .summary:
+            return "焦点邮件发送摘要卡片并附带原邮件 .eml 附件，每日早报正常发送邮件。"
+        case .both:
+            return "焦点邮件发送摘要卡片并另行原样转发，每日早报正常发送邮件。"
+        case .forward:
+            return "焦点邮件直接原样转发至目标邮箱，每日早报正常发送邮件。"
+        case .notifyOnly:
+            return "正常焦点邮件与每日早报仅存入客户端并推送 Bark / Telegram，不再向目标邮箱发邮件（解析、AI 或入库异常仍兜底转发原邮件）。"
         }
     }
 }

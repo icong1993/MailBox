@@ -164,11 +164,15 @@ struct ServerSettingsView: View {
                 }
 
                 Section {
-                    Picker("即时转发格式", selection: enumBinding(\.immediateDelivery, fallback: .summary)) {
+                    Picker("邮件投递方式", selection: enumBinding(\.immediateDelivery, fallback: .summary)) {
                         ForEach(ImmediateDeliveryMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
                         }
                     }
+
+                    Text(current.immediateDelivery.subtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(MailTheme.secondaryInk)
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text("发件人显示名称")
@@ -242,7 +246,7 @@ struct ServerSettingsView: View {
                 } header: {
                     Text("邮件投递与数据保留")
                 } footer: {
-                    Text("当原始邮件超过 10 MB 时服务端会自动改为原样转发；R2 中的 .eml 原文按存储桶生命周期规则独立自动清理。")
+                    Text("非「仅客户端与通知」模式下，超过 10 MB 的原始邮件会自动改为原样转发；R2 原文按存储策略自动清理。")
                 }
 
                 Section {
