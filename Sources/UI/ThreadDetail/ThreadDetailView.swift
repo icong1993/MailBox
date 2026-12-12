@@ -103,8 +103,8 @@ struct ThreadDetailView: View {
                     messageCard(for: msg)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 10)
+            .padding(.horizontal, MailTheme.Spacing.pageH)
+            .padding(.top, 12)
             .padding(.bottom, 24)
         }
         .background(MailTheme.canvas)
@@ -118,7 +118,7 @@ struct ThreadDetailView: View {
                     }
                 } label: {
                     Image(systemName: primaryMessage.isStarred ? "flag.fill" : "flag")
-                        .foregroundStyle(primaryMessage.isStarred ? MailTheme.flagOrange : MailTheme.accent)
+                        .foregroundStyle(primaryMessage.isStarred ? MailTheme.flagOrange : MailTheme.secondaryInk)
                 }
 
                 Menu {
@@ -149,6 +149,7 @@ struct ThreadDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
+                        .foregroundStyle(MailTheme.secondaryInk)
                 }
             }
         }
@@ -201,20 +202,33 @@ struct ThreadDetailView: View {
     }
 
     private var subjectHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(primaryMessage.subject.isEmpty ? "（无主题）" : primaryMessage.subject)
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 20.5, weight: .bold))
                 .foregroundStyle(MailTheme.ink)
+                .lineSpacing(2)
                 .textSelection(.enabled)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if let cat = primaryMessage.mailCategory {
-                    Label(cat.displayName, systemImage: cat.systemImage)
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(MailTheme.color(for: cat).opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .foregroundStyle(MailTheme.color(for: cat))
+                    HStack(spacing: 4) {
+                        Image(systemName: cat.systemImage)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(MailTheme.color(for: cat))
+                        Text(cat.displayName)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(MailTheme.secondaryInk)
+                    }
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3)
+                    .background(
+                        MailTheme.subtleSurface,
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+                            .stroke(MailTheme.divider, lineWidth: 1)
+                    )
                 }
 
                 let origin = ForwardOrigin.detect(
@@ -222,13 +236,14 @@ struct ThreadDetailView: View {
                     gmailAlias: app.session.gmailAlias,
                     outlookAlias: app.session.outlookAlias
                 )
-                OriginBadge(origin: origin)
+                OriginBadge(origin: origin, style: .pill)
 
                 dmarcBadge(for: primaryMessage.dmarcStatus)
 
                 if threadMessages.count > 1 {
                     Text("\(threadMessages.count) 封会话")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
+                        .monospacedDigit()
                         .foregroundStyle(MailTheme.secondaryInk)
                 }
             }
@@ -238,15 +253,18 @@ struct ThreadDetailView: View {
 
     private func dmarcBadge(for status: AuthStatus) -> some View {
         let ok = (status == .pass)
-        return HStack(spacing: 3) {
+        return HStack(spacing: 3.5) {
             Image(systemName: ok ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                .font(.system(size: 10.5))
+                .font(.system(size: 10))
             Text(ok ? "DMARC 通过" : "DMARC \(status.rawValue)")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 11, weight: .semibold))
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2.5)
-        .background((ok ? MailTheme.successGreen : MailTheme.warnFg).opacity(0.12), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(
+            ok ? MailTheme.successBg : MailTheme.warnBg,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+        )
         .foregroundStyle(ok ? MailTheme.successGreen : MailTheme.warnFg)
     }
 
@@ -261,7 +279,7 @@ struct ThreadDetailView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(MailTheme.accent)
                     Text("AI 摘要与关键信息")
                         .font(.system(size: 13.5, weight: .semibold))
@@ -273,7 +291,7 @@ struct ThreadDetailView: View {
                     }
                     Spacer()
                     Image(systemName: showAICard ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(MailTheme.tertiaryInk)
                 }
             }
@@ -282,9 +300,9 @@ struct ThreadDetailView: View {
             if showAICard {
                 if let summary = msg.summary, !summary.isEmpty {
                     Text(summary)
-                        .font(.system(size: 14.5))
+                        .font(.system(size: 14))
                         .foregroundStyle(MailTheme.ink)
-                        .lineSpacing(3)
+                        .lineSpacing(3.5)
                         .textSelection(.enabled)
                 }
 
@@ -297,6 +315,10 @@ struct ThreadDetailView: View {
                         onOTPCopied: { otp in app.handleOTPCopied(code: otp, for: msg) }
                     )
                 }
+
+                Rectangle()
+                    .fill(MailTheme.divider)
+                    .frame(height: 0.5)
 
                 HStack(spacing: 8) {
                     Text(decisionFooterText(for: msg))
@@ -313,10 +335,21 @@ struct ThreadDetailView: View {
                 }
             }
         }
-        .padding(13)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .padding(.leading, 15)
+        .padding(.trailing, 13)
+        .padding(.vertical, 13)
+        .background(
+            MailTheme.subtleSurface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+        )
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(MailTheme.accent)
+                .frame(width: 2.5)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
                 .stroke(MailTheme.divider, lineWidth: 1)
         )
     }
@@ -360,6 +393,7 @@ struct ThreadDetailView: View {
                             Spacer()
                             Text(DateFormatting.shortListTimestamp(msg.receivedAt))
                                 .font(.system(size: 12.5))
+                                .monospacedDigit()
                                 .foregroundStyle(MailTheme.tertiaryInk)
                         }
                         if isExpanded {
@@ -399,9 +433,12 @@ struct ThreadDetailView: View {
                     .padding(.vertical, 12)
             }
         }
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(
+            MailTheme.surface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
                 .stroke(MailTheme.divider, lineWidth: 1)
         )
     }
@@ -549,7 +586,14 @@ struct ThreadDetailView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(
+            MailTheme.subtleSurface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                .stroke(MailTheme.divider, lineWidth: 1)
+        )
     }
 
     private func attachmentsSection(for messageId: String, attachments: [V1AttachmentMetaDTO]) -> some View {
@@ -564,8 +608,8 @@ struct ThreadDetailView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "doc.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(MailTheme.accent)
+                            .font(.system(size: 17))
+                            .foregroundStyle(MailTheme.secondaryInk)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(att.filename)
                                 .font(.system(size: 14, weight: .medium))
@@ -573,6 +617,7 @@ struct ThreadDetailView: View {
                                 .lineLimit(1)
                             Text(ByteCountFormatter.string(fromByteCount: Int64(att.size), countStyle: .file))
                                 .font(.system(size: 12))
+                                .monospacedDigit()
                                 .foregroundStyle(MailTheme.tertiaryInk)
                         }
                         Spacer()
@@ -580,12 +625,19 @@ struct ThreadDetailView: View {
                             ProgressView()
                         } else {
                             Image(systemName: "arrow.down.circle")
-                                .font(.system(size: 18))
-                                .foregroundStyle(MailTheme.secondaryInk)
+                                .font(.system(size: 17))
+                                .foregroundStyle(MailTheme.accent)
                         }
                     }
                     .padding(10)
-                    .background(MailTheme.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(
+                        MailTheme.subtleSurface,
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            .stroke(MailTheme.divider, lineWidth: 1)
+                    )
                 }
                 .buttonStyle(.plain)
             }
@@ -648,7 +700,14 @@ struct ThreadDetailView: View {
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background(
+                        MailTheme.subtleSurface,
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            .stroke(MailTheme.divider, lineWidth: 1)
+                    )
                     .foregroundStyle(MailTheme.accent)
                 }
                 .buttonStyle(.plain)
@@ -669,7 +728,14 @@ struct ThreadDetailView: View {
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background(
+                        MailTheme.subtleSurface,
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            .stroke(MailTheme.divider, lineWidth: 1)
+                    )
                     .foregroundStyle(MailTheme.ink)
                 }
                 .buttonStyle(.plain)
@@ -680,78 +746,80 @@ struct ThreadDetailView: View {
     }
 
     private var classicDetailBottomBar: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(MailTheme.divider)
-                .frame(height: 0.5)
-            HStack {
-                Button {
-                    Task {
-                        try? await app.syncEngine.deleteMessage(primaryMessage)
-                        app.showToast("已删除邮件")
-                        onDeleted?()
-                    }
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 18))
-                        .foregroundStyle(MailTheme.dangerRed)
+        HStack {
+            Button {
+                Task {
+                    try? await app.syncEngine.deleteMessage(primaryMessage)
+                    app.showToast("已删除邮件")
+                    onDeleted?()
                 }
-
-                Spacer()
-
-                Button {
-                    Task {
-                        try? await app.syncEngine.toggleArchive(primaryMessage)
-                        app.showToast(primaryMessage.archivedAt == nil ? "已归档" : "已取消归档")
-                        reloadLocalThread()
-                    }
-                } label: {
-                    Image(systemName: primaryMessage.archivedAt == nil ? "archivebox" : "tray.and.arrow.down")
-                        .font(.system(size: 18))
-                        .foregroundStyle(MailTheme.accent)
-                }
-
-                Spacer()
-
-                Button {
-                    app.presentAiReply(to: primaryMessage)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("AI 回复")
-                            .font(.system(size: 13.5, weight: .semibold))
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(MailTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .foregroundStyle(MailTheme.accent)
-                }
-
-                Spacer()
-
-                Button {
-                    showReplyOptions = true
-                } label: {
-                    Image(systemName: "arrowshape.turn.up.left")
-                        .font(.system(size: 18))
-                        .foregroundStyle(MailTheme.accent)
-                }
-
-                Spacer()
-
-                Button {
-                    app.presentNewCompose()
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 18))
-                        .foregroundStyle(MailTheme.accent)
-                }
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 17.5))
+                    .foregroundStyle(MailTheme.dangerRed)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-            .background(MailTheme.surface)
+
+            Spacer()
+
+            Button {
+                Task {
+                    try? await app.syncEngine.toggleArchive(primaryMessage)
+                    app.showToast(primaryMessage.archivedAt == nil ? "已归档" : "已取消归档")
+                    reloadLocalThread()
+                }
+            } label: {
+                Image(systemName: primaryMessage.archivedAt == nil ? "archivebox" : "tray.and.arrow.down")
+                    .font(.system(size: 17.5))
+                    .foregroundStyle(MailTheme.ink.opacity(0.82))
+            }
+
+            Spacer()
+
+            Button {
+                app.presentAiReply(to: primaryMessage)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 13.5, weight: .semibold))
+                    Text("AI 回复")
+                        .font(.system(size: 13.5, weight: .semibold))
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 6.5)
+                .background(
+                    MailTheme.accentSoft,
+                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        .stroke(MailTheme.accent.opacity(0.28), lineWidth: 1)
+                )
+                .foregroundStyle(MailTheme.accent)
+            }
+
+            Spacer()
+
+            Button {
+                showReplyOptions = true
+            } label: {
+                Image(systemName: "arrowshape.turn.up.left")
+                    .font(.system(size: 17.5))
+                    .foregroundStyle(MailTheme.ink.opacity(0.82))
+            }
+
+            Spacer()
+
+            Button {
+                app.presentNewCompose()
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 17.5))
+                    .foregroundStyle(MailTheme.ink.opacity(0.82))
+            }
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .mailBottomBarChrome()
     }
 
     // MARK: - Loading

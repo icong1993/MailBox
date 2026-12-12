@@ -48,6 +48,7 @@ struct ServerSettingsView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(MailTheme.warnFg)
                 }
+                .listRowBackground(MailTheme.surface)
             }
 
             if let errorMessage {
@@ -65,6 +66,7 @@ struct ServerSettingsView: View {
                         }
                     }
                 }
+                .listRowBackground(MailTheme.surface)
             }
 
             if let current = draft {
@@ -78,6 +80,7 @@ struct ServerSettingsView: View {
                             }
                         }
                     }
+                    .listRowBackground(MailTheme.surface)
                 }
 
                 Section {
@@ -162,6 +165,7 @@ struct ServerSettingsView: View {
                 } header: {
                     Text("AI 分类引擎")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     Picker("邮件投递方式", selection: enumBinding(\.immediateDelivery, fallback: .summary)) {
@@ -231,13 +235,18 @@ struct ServerSettingsView: View {
                                     retentionText = String(days)
                                 }
                                 .font(.system(size: 12.5, weight: .medium))
+                                .monospacedDigit()
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background(
-                                    active ? MailTheme.accent : MailTheme.subtleSurface,
-                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    active ? MailTheme.ink : MailTheme.subtleSurface,
+                                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
                                 )
-                                .foregroundStyle(active ? .white : MailTheme.ink)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+                                        .stroke(active ? Color.clear : MailTheme.divider, lineWidth: 1)
+                                )
+                                .foregroundStyle(active ? MailTheme.surface : MailTheme.ink)
                                 .buttonStyle(.plain)
                             }
                         }
@@ -248,6 +257,7 @@ struct ServerSettingsView: View {
                 } footer: {
                     Text("非「仅客户端与通知」模式下，超过 10 MB 的原始邮件会自动改为原样转发；R2 原文按存储策略自动清理。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     if let status = barkStatus {
@@ -309,6 +319,7 @@ struct ServerSettingsView: View {
                 } footer: {
                     Text("通过 Bark 官方 APNs 实现穿透专注模式的加密秒级触达；点击推送横幅可直达 MailBox 对应邮件。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     Toggle("转发邮件时同步推送", isOn: boolBinding(\.telegramSummaries))
@@ -318,6 +329,7 @@ struct ServerSettingsView: View {
                 } footer: {
                     Text("开启静音投递后，普通消息静默送达，含验证码或高重要度来信仍正常响铃提醒；Bot Token 与 Chat ID 请在 Web 看板或 Wrangler 中配置。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     Toggle("收到新邮件时自动刷新 AI 速览", isOn: boolBinding(\.glanceEnabled))
@@ -360,6 +372,7 @@ struct ServerSettingsView: View {
                 } footer: {
                     Text("关闭自动刷新后，仍可在「AI 速览」页面手动触发生成或切换窗口；邮件范围限制为最近 1–168 小时、最多 100 封。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 if let ro = response?.readonly {
                     Section {
@@ -374,6 +387,7 @@ struct ServerSettingsView: View {
                     } header: {
                         Text("只读部署绑定（wrangler.jsonc）")
                     }
+                    .listRowBackground(MailTheme.surface)
                 }
 
                 Section {
@@ -395,14 +409,15 @@ struct ServerSettingsView: View {
                         Text("当前存在未保存修改，请点击右上角「保存」同步至服务端。")
                     }
                 }
+                .listRowBackground(MailTheme.surface)
             } else if isLoading {
                 ProgressView("加载服务端设置中…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
+                    .listRowBackground(MailTheme.canvas)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(MailTheme.canvas)
+        .mailFormCanvas()
         .navigationTitle("服务端偏好设置")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

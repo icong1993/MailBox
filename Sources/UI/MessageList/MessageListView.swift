@@ -156,6 +156,7 @@ struct MessageListView: View {
                     }
                 }
                 .font(.system(size: 15.5, weight: .medium))
+                .foregroundStyle(MailTheme.secondaryInk)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -197,9 +198,9 @@ struct MessageListView: View {
                     }
             }
         }
-        .listRowBackground(selectedMessage?.id == msg.id ? MailTheme.accent.opacity(0.08) : MailTheme.surface)
-        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 14))
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 12 }
+        .listRowBackground(selectedMessage?.id == msg.id ? MailTheme.selectedRowBg : MailTheme.surface)
+        .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 14))
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 74 }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 Task { try? await app.syncEngine.toggleRead(msg) }
@@ -280,13 +281,11 @@ struct MessageListView: View {
     private var categoryStrip: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     categoryChip(
                         title: "全部",
                         icon: "tray.full",
-                        isSelected: selectedCategory == nil,
-                        tint: MailTheme.ink,
-                        selectedForeground: MailTheme.surface
+                        isSelected: selectedCategory == nil
                     ) {
                         selectedCategory = nil
                     }
@@ -294,8 +293,7 @@ struct MessageListView: View {
                         categoryChip(
                             title: cat.displayName,
                             icon: cat.systemImage,
-                            isSelected: selectedCategory == cat,
-                            tint: MailTheme.color(for: cat)
+                            isSelected: selectedCategory == cat
                         ) {
                             selectedCategory = (selectedCategory == cat) ? nil : cat
                         }
@@ -318,28 +316,26 @@ struct MessageListView: View {
         title: String,
         icon: String,
         isSelected: Bool,
-        tint: Color,
-        selectedForeground: Color = .white,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                 Text(title)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
-                isSelected ? tint : MailTheme.surface,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                isSelected ? MailTheme.ink : MailTheme.surface,
+                in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
                     .stroke(isSelected ? Color.clear : MailTheme.divider, lineWidth: 1)
             )
-            .foregroundStyle(isSelected ? selectedForeground : MailTheme.ink)
+            .foregroundStyle(isSelected ? MailTheme.surface : MailTheme.secondaryInk)
         }
         .buttonStyle(.plain)
     }
@@ -396,9 +392,12 @@ struct MessageListView: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
-                        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(
+                            MailTheme.surface,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
                                 .stroke(MailTheme.divider, lineWidth: 1)
                         )
                         .foregroundStyle(MailTheme.accent)
@@ -412,92 +411,86 @@ struct MessageListView: View {
     }
 
     private var classicListBottomBar: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(MailTheme.divider)
-                .frame(height: 0.5)
-            HStack {
-                Button {
-                    unreadOnly.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                            .font(.system(size: 19))
-                        if unreadOnly {
-                            Text("未读")
-                                .font(.system(size: 13, weight: .semibold))
-                        }
-                    }
-                    .foregroundStyle(unreadOnly ? MailTheme.accent : MailTheme.secondaryInk)
-                }
-
-                Spacer()
-
-                VStack(spacing: 1) {
-                    if app.syncEngine.isReplayingMutations {
-                        Text("正在同步离线更改…")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MailTheme.accent)
-                    } else if app.syncEngine.isSyncing {
-                        Text("正在同步…")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MailTheme.secondaryInk)
-                    } else if let synced = app.syncEngine.lastSyncedAt {
-                        Text("更新于 \(synced.formatted(date: .omitted, time: .shortened))")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MailTheme.secondaryInk)
-                    } else {
-                        Text("共 \(messages.count) 封")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MailTheme.secondaryInk)
-                    }
-                    if app.syncEngine.pendingMutationsCount > 0 {
-                        Text("待同步 \(app.syncEngine.pendingMutationsCount) 项更改")
-                            .font(.system(size: 11))
-                            .foregroundStyle(MailTheme.flagOrange)
-                    } else if unreadOnly {
-                        Text("筛选条件：仅未读（\(messages.count)）")
-                            .font(.system(size: 11))
-                            .foregroundStyle(MailTheme.accent)
+        HStack {
+            Button {
+                unreadOnly.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 18))
+                    if unreadOnly {
+                        Text("未读")
+                            .font(.system(size: 13, weight: .semibold))
                     }
                 }
+                .foregroundStyle(unreadOnly ? MailTheme.accent : MailTheme.secondaryInk)
+            }
 
-                Spacer()
+            Spacer()
 
-                Button {
-                    app.presentNewCompose()
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 18, weight: .medium))
+            VStack(spacing: 1) {
+                if app.syncEngine.isReplayingMutations {
+                    Text("正在同步离线更改…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(MailTheme.accent)
+                } else if app.syncEngine.isSyncing {
+                    Text("正在同步…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(MailTheme.secondaryInk)
+                } else if let synced = app.syncEngine.lastSyncedAt {
+                    Text("更新于 \(synced.formatted(date: .omitted, time: .shortened))")
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(MailTheme.secondaryInk)
+                } else {
+                    Text("共 \(messages.count) 封")
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(MailTheme.secondaryInk)
+                }
+                if app.syncEngine.pendingMutationsCount > 0 {
+                    Text("待同步 \(app.syncEngine.pendingMutationsCount) 项更改")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(MailTheme.flagOrange)
+                } else if unreadOnly {
+                    Text("筛选条件：仅未读（\(messages.count)）")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
                         .foregroundStyle(MailTheme.accent)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(MailTheme.surface)
+
+            Spacer()
+
+            Button {
+                app.presentNewCompose()
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 17.5, weight: .medium))
+                    .foregroundStyle(MailTheme.accent)
+            }
         }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .mailBottomBarChrome()
     }
 
     private var batchActionBar: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(MailTheme.divider)
-                .frame(height: 0.5)
-            HStack {
-                Button("标为已读") { runBatch(.markRead) }
-                    .disabled(multiSelectedIds.isEmpty)
-                Spacer()
-                Button("归档") { runBatch(.archive) }
-                    .disabled(multiSelectedIds.isEmpty)
-                Spacer()
-                Button("删除", role: .destructive) { runBatch(.delete) }
-                    .disabled(multiSelectedIds.isEmpty)
-            }
-            .font(.system(size: 15, weight: .medium))
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(MailTheme.surface)
+        HStack {
+            Button("标为已读") { runBatch(.markRead) }
+                .disabled(multiSelectedIds.isEmpty)
+            Spacer()
+            Button("归档") { runBatch(.archive) }
+                .disabled(multiSelectedIds.isEmpty)
+            Spacer()
+            Button("删除", role: .destructive) { runBatch(.delete) }
+                .disabled(multiSelectedIds.isEmpty)
         }
+        .font(.system(size: 15, weight: .medium))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .mailBottomBarChrome()
     }
 
     private func senderFilterBanner(label: String, address: String) -> some View {

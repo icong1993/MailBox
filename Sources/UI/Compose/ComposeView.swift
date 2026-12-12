@@ -111,6 +111,7 @@ struct ComposeView: View {
                         }
                         Button("放弃草稿", role: .destructive) { onClose() }
                     }
+                    .foregroundStyle(MailTheme.secondaryInk)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
@@ -308,19 +309,34 @@ struct ComposeView: View {
                 .lineLimit(2...4)
                 .font(.system(size: 14))
                 .padding(10)
-                .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(
+                    MailTheme.surface,
+                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        .stroke(MailTheme.divider, lineWidth: 1)
+                )
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(AiTone.allCases) { tone in
+                        let selected = (aiTone == tone)
                         Button(tone.displayName) {
                             aiTone = tone
                         }
-                        .font(.system(size: 12, weight: aiTone == tone ? .semibold : .regular))
+                        .font(.system(size: 12, weight: selected ? .semibold : .regular))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
-                        .background(aiTone == tone ? MailTheme.accent : MailTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .foregroundStyle(aiTone == tone ? .white : MailTheme.ink)
+                        .background(
+                            selected ? MailTheme.ink : MailTheme.surface,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+                                .stroke(selected ? Color.clear : MailTheme.divider, lineWidth: 1)
+                        )
+                        .foregroundStyle(selected ? MailTheme.surface : MailTheme.secondaryInk)
                     }
                 }
             }
@@ -337,7 +353,10 @@ struct ComposeView: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(MailTheme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(
+                            MailTheme.accent,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
                         .foregroundStyle(.white)
                     }
                     .disabled(isAiRunning || aiInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -353,15 +372,21 @@ struct ComposeView: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(MailTheme.divider, lineWidth: 1))
+                    .background(
+                        MailTheme.surface,
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            .stroke(MailTheme.divider, lineWidth: 1)
+                    )
                     .foregroundStyle(MailTheme.ink)
                 }
                 .disabled(isAiRunning || model.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || aiInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(14)
-        .background(MailTheme.canvas)
+        .background(MailTheme.subtleSurface)
     }
 
     private var attachmentsStrip: some View {
@@ -371,6 +396,7 @@ struct ComposeView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "paperclip")
                             .font(.system(size: 11.5))
+                            .foregroundStyle(MailTheme.secondaryInk)
                         Text(att.filename)
                             .font(.system(size: 12.5, weight: .medium))
                             .lineLimit(1)
@@ -384,7 +410,14 @@ struct ComposeView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(
+                        MailTheme.subtleSurface,
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            .stroke(MailTheme.divider, lineWidth: 1)
+                    )
                     .foregroundStyle(MailTheme.ink)
                 }
             }
@@ -394,57 +427,52 @@ struct ComposeView: View {
     }
 
     private var composeActionBar: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(MailTheme.divider)
-                .frame(height: 0.5)
-            HStack(spacing: 18) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.16)) { showAiPanel.toggle() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                        Text("AI 助理")
-                            .font(.system(size: 13.5, weight: .semibold))
-                    }
-                    .foregroundStyle(showAiPanel ? MailTheme.accent : MailTheme.ink)
+        HStack(spacing: 18) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) { showAiPanel.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles")
+                    Text("AI 助理")
+                        .font(.system(size: 13.5, weight: .semibold))
                 }
-
-                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                    Image(systemName: "photo")
-                        .font(.system(size: 18))
-                        .foregroundStyle(MailTheme.ink)
-                }
-
-                Button {
-                    showFileImporter = true
-                } label: {
-                    Image(systemName: "paperclip")
-                        .font(.system(size: 18))
-                        .foregroundStyle(MailTheme.ink)
-                }
-
-                if isUploadingAttachment || isSavingDraft {
-                    ProgressView()
-                }
-
-                Spacer()
-
-                Button {
-                    onMinimize()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.down")
-                        Text("最小化")
-                            .font(.system(size: 13))
-                    }
-                    .foregroundStyle(MailTheme.secondaryInk)
-                }
+                .foregroundStyle(showAiPanel ? MailTheme.accent : MailTheme.ink.opacity(0.85))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(MailTheme.surface)
+
+            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                Image(systemName: "photo")
+                    .font(.system(size: 17.5))
+                    .foregroundStyle(MailTheme.ink.opacity(0.85))
+            }
+
+            Button {
+                showFileImporter = true
+            } label: {
+                Image(systemName: "paperclip")
+                    .font(.system(size: 17.5))
+                    .foregroundStyle(MailTheme.ink.opacity(0.85))
+            }
+
+            if isUploadingAttachment || isSavingDraft {
+                ProgressView()
+            }
+
+            Spacer()
+
+            Button {
+                onMinimize()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.down")
+                    Text("最小化")
+                        .font(.system(size: 13))
+                }
+                .foregroundStyle(MailTheme.secondaryInk)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .mailBottomBarChrome()
     }
 
     // MARK: - Actions

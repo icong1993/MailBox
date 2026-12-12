@@ -71,6 +71,7 @@ struct RuleTestSheet: View {
                 } footer: {
                     Text("使用当前未保存的规则草稿与 AI 提示词在后端重跑（不发信、不修改数据库）。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     if !validationErrors.isEmpty {
@@ -102,16 +103,17 @@ struct RuleTestSheet: View {
                                 .font(.system(size: 15, weight: .semibold))
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 8)
                         .foregroundStyle(.white)
                         .background(
                             canRun ? MailTheme.accent : MailTheme.tertiaryInk,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
                         )
                     }
                     .buttonStyle(.plain)
                     .disabled(!canRun)
                 }
+                .listRowBackground(MailTheme.surface)
 
                 if let errorMessage {
                     Section {
@@ -119,16 +121,17 @@ struct RuleTestSheet: View {
                             .font(.system(size: 13.5))
                             .foregroundStyle(MailTheme.dangerRed)
                     }
+                    .listRowBackground(MailTheme.surface)
                 }
 
                 if let result {
                     Section("试跑结果对比") {
                         resultComparisonView(result)
                     }
+                    .listRowBackground(MailTheme.surface)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(MailTheme.canvas)
+            .mailFormCanvas()
             .navigationTitle("历史邮件试跑")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -359,11 +362,11 @@ struct RuleTestSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             highlight ? MailTheme.warnBg : MailTheme.subtleSurface,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(highlight ? MailTheme.flagOrange.opacity(0.55) : Color.clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+                .stroke(highlight ? MailTheme.flagOrange.opacity(0.55) : MailTheme.divider, lineWidth: 1)
         )
     }
 
@@ -373,7 +376,7 @@ struct RuleTestSheet: View {
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous))
             .foregroundStyle(color)
     }
 

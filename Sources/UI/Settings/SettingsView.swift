@@ -29,6 +29,7 @@ struct SettingsView: View {
                         )
                     }
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section("转发来源别名识别") {
                     TextField("Gmail 转发别名", text: $session.gmailAlias, prompt: Text("assistant-gmail@example.com"))
@@ -38,6 +39,7 @@ struct SettingsView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     Picker("撤销发送延迟", selection: $session.undoSendSeconds) {
@@ -64,6 +66,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(session.otpCopyAction.subtitle)
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section("Cloudflare 助手管理") {
                     NavigationLink {
@@ -84,6 +87,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section("数据与安全") {
                     Button("重建本地缓存并全量同步") {
@@ -94,7 +98,9 @@ struct SettingsView: View {
                         showLogoutConfirm = true
                     }
                 }
+                .listRowBackground(MailTheme.surface)
             }
+            .mailFormCanvas()
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

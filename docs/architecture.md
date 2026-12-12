@@ -131,10 +131,10 @@ MAIL-SIG-V1
 
 1. **系统级退回**：`Resources/Info.plist` 显式声明 `UIDesignRequiresCompatibility = true`，在 iOS 26 SDK 编译下抑制系统自动注入的悬浮大胶囊和透明折射层。
 2. **UIKit 外观加固**：`ClassicChrome.apply()` 在应用启动时将 `UINavigationBarAppearance` 与 `UIToolbarAppearance` 全局配置为 `configureWithOpaqueBackground()` 实色背景 + 清晰发丝分割线。
-3. **哑光纸感设计系统 (`MailTheme`)**：
-   - 日间：画布 `#F2F4F7`、卡片/列表 `#FFFFFF`、分割线 `#DCE1EA`、墨黑主字 `#151922`、主强调蓝 `#1D6CE0`；
-   - 夜间：画布 `#0C0E12`、卡片/列表 `#151820`、分割线 `#2A313F`、主字 `#F2F4F8`、主强调蓝 `#5BA4FC`；
-   - 全部底部操作栏采用 `safeAreaInset(edge: .bottom)` + 自定义贴边实色条 + 0.5pt 顶部分割线，复刻经典 iOS 18 Apple Mail 手感。
+3. **经典蓝白旗舰哑光设计系统 (`MailTheme`)**：
+   - 日间：画布 `#F3F5F9`、卡片/列表 `#FFFFFF`、次级底面 `#EAEFF6`、分割线 `#DCE3EE`、墨黑主字 `#101726`、主强调深钴蓝 `#1B5AE0`；
+   - 夜间：画布 `#0A0E16`、卡片/列表 `#121824`、次级底面 `#1B2333`、分割线 `#273247`、主字 `#F1F5FB`、主强调天蓝 `#5CA3FF`；
+   - 统一圆角体系（卡片 `12pt` / 控件 `8pt` / 徽章 `6pt` / 紧凑徽章 `5pt`）与低饱和单色瓷白头像；全部底部操作栏采用 `safeAreaInset(edge: .bottom)` + 自定义贴边实色条 + 0.5pt 顶部分割线，复刻经典 iOS 18 Apple Mail 手感。
 
 ### 5.2 核心交互亮点
 

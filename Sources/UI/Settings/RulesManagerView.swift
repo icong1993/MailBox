@@ -51,6 +51,7 @@ struct RulesManagerView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(MailTheme.warnFg)
                 }
+                .listRowBackground(MailTheme.surface)
             }
 
             if let errorMessage {
@@ -68,6 +69,7 @@ struct RulesManagerView: View {
                         }
                     }
                 }
+                .listRowBackground(MailTheme.surface)
             }
 
             if let rules = draftRules {
@@ -80,7 +82,10 @@ struct RulesManagerView: View {
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(MailTheme.accent)
                                 .frame(width: 28, height: 28)
-                                .background(MailTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .background(
+                                    MailTheme.accentSoft,
+                                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                )
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("用历史邮件试跑当前草稿")
@@ -99,6 +104,7 @@ struct RulesManagerView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     if rules.senderRules.isEmpty {
@@ -136,6 +142,7 @@ struct RulesManagerView: View {
                 } footer: {
                     Text("按从上到下顺序在 AI 调用前匹配，命中首条即生效。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     Toggle("包含验证码的邮件总是立即转发", isOn: boolBinding(\.forwardVerification))
@@ -174,6 +181,7 @@ struct RulesManagerView: View {
                 } footer: {
                     Text("已被高把握判定为垃圾或钓鱼的邮件不受转发偏好影响；低于拦截把握度的疑似垃圾将转入普通收件。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     TextEditor(text: Binding(
@@ -193,6 +201,7 @@ struct RulesManagerView: View {
                             .foregroundStyle(rules.guidance.count > 1000 ? MailTheme.dangerRed : MailTheme.tertiaryInk)
                     }
                 }
+                .listRowBackground(MailTheme.surface)
 
                 if rulesResponse?.defaults != nil || rulesResponse?.meta != nil {
                     Section {
@@ -210,15 +219,16 @@ struct RulesManagerView: View {
                             .foregroundStyle(MailTheme.dangerRed)
                         }
                     }
+                    .listRowBackground(MailTheme.surface)
                 }
             } else if isLoading {
                 ProgressView("加载规则中…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
+                    .listRowBackground(MailTheme.canvas)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(MailTheme.canvas)
+        .mailFormCanvas()
         .environment(\.editMode, $editMode)
         .navigationTitle("AI 分流规则")
         .navigationBarTitleDisplayMode(.inline)
@@ -278,7 +288,10 @@ struct RulesManagerView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .background(
+                            MailTheme.subtleSurface,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
+                        )
                         .foregroundStyle(MailTheme.secondaryInk)
                     Text(rule.value)
                         .font(.system(size: 14, weight: .medium, design: .monospaced))
@@ -317,30 +330,33 @@ struct RulesManagerView: View {
     private var addRuleSheet: some View {
         NavigationStack {
             Form {
-                Picker("匹配类型", selection: $newMatch) {
-                    ForEach(SenderMatchType.allCases) { m in
-                        Text(m.displayName).tag(m)
-                    }
-                }
-                .onChange(of: newMatch) { _, match in
-                    if match == .subject && newAction == .trust {
-                        newAction = .inbox
-                    }
-                }
-
-                TextField(newMatch == .address ? "boss@corp.com" : (newMatch == .domain ? "github.com" : "主题关键词"), text: $newValue)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                Picker("动作", selection: $newAction) {
-                    ForEach(SenderRuleAction.allCases) { act in
-                        if !(newMatch == .subject && act == .trust) {
-                            Text(act.displayName).tag(act)
+                Section {
+                    Picker("匹配类型", selection: $newMatch) {
+                        ForEach(SenderMatchType.allCases) { m in
+                            Text(m.displayName).tag(m)
                         }
                     }
-                }
+                    .onChange(of: newMatch) { _, match in
+                        if match == .subject && newAction == .trust {
+                            newAction = .inbox
+                        }
+                    }
 
-                TextField("备注（可选）", text: $newNote)
+                    TextField(newMatch == .address ? "boss@corp.com" : (newMatch == .domain ? "github.com" : "主题关键词"), text: $newValue)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    Picker("动作", selection: $newAction) {
+                        ForEach(SenderRuleAction.allCases) { act in
+                            if !(newMatch == .subject && act == .trust) {
+                                Text(act.displayName).tag(act)
+                            }
+                        }
+                    }
+
+                    TextField("备注（可选）", text: $newNote)
+                }
+                .listRowBackground(MailTheme.surface)
 
                 if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let firstErr = newRuleErrors.first {
@@ -349,8 +365,10 @@ struct RulesManagerView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(MailTheme.dangerRed)
                     }
+                    .listRowBackground(MailTheme.surface)
                 }
             }
+            .mailFormCanvas()
             .navigationTitle("新增规则")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

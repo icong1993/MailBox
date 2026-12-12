@@ -399,14 +399,24 @@ struct MailBoxApp: App {
                         .padding(6)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 15)
+            .padding(.trailing, 12)
             .padding(.vertical, 10)
-            .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                MailTheme.elevatedSurface,
+                in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+            )
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(MailTheme.accent)
+                    .frame(width: 2.5)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
                     .stroke(MailTheme.divider, lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
             .padding(.horizontal, 12)
         }
         .buttonStyle(.plain)

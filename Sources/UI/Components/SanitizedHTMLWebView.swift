@@ -112,11 +112,12 @@ struct SanitizedHTMLWebView: UIViewRepresentable {
     }
 
     private func wrapHTML(html: String, isDark: Bool) -> String {
-        let fg = isDark ? "#ECEFF5" : "#151922"
-        let muted = isDark ? "#99A4B7" : "#5E6676"
-        let link = isDark ? "#66B0FF" : "#1D6CE0"
-        let quoteBorder = isDark ? "#333D4F" : "#CBD3E1"
-        let codeBg = isDark ? "#1E232E" : "#F2F4F7"
+        let fg = isDark ? "#F1F5FB" : "#101726"
+        let muted = isDark ? "#94A3BC" : "#55627A"
+        let link = isDark ? "#5CA3FF" : "#1B5AE0"
+        let quoteBorder = isDark ? "#2E3B52" : "#CBD5E4"
+        let codeBg = isDark ? "#1B2333" : "#EAEFF6"
+        let tableBorder = isDark ? "#273247" : "#DCE3EE"
         return """
         <!doctype html>
         <html>
@@ -134,7 +135,7 @@ struct SanitizedHTMLWebView: UIViewRepresentable {
             color: \(fg);
             font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
             font-size: 15.5px;
-            line-height: 1.62;
+            line-height: 1.64;
             -webkit-text-size-adjust: 100%;
             overflow-x: visible;
             overflow-y: hidden;
@@ -154,6 +155,7 @@ struct SanitizedHTMLWebView: UIViewRepresentable {
           }
           img { max-width: 100%; height: auto; border-radius: 6px; }
           table { border-collapse: collapse; }
+          td, th { border-color: \(tableBorder); }
           pre, code {
             font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
             font-size: 13px;
@@ -166,7 +168,7 @@ struct SanitizedHTMLWebView: UIViewRepresentable {
           blockquote {
             margin: 8px 0;
             padding: 4px 0 4px 12px;
-            border-left: 3px solid \(quoteBorder);
+            border-left: 2.5px solid \(quoteBorder);
             color: \(muted);
           }
           hr { border: 0; border-top: 1px solid \(quoteBorder); margin: 12px 0; }

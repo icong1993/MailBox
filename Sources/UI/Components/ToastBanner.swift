@@ -16,12 +16,15 @@ struct ToastBanner: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
+        .background(
+            MailTheme.elevatedSurface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
         )
-        .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
+        .overlay(
+            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+                .stroke(isError ? MailTheme.dangerRed.opacity(0.35) : MailTheme.divider, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
         .padding(.horizontal, 16)
     }
 }
@@ -37,10 +40,11 @@ struct UndoSendBar: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("正在发送（\(remainingSeconds)s）")
                     .font(.system(size: 13.5, weight: .semibold))
+                    .monospacedDigit()
                     .foregroundStyle(.white)
                 Text(recipientSummary)
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.78))
+                    .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(1)
             }
             Spacer()
@@ -49,16 +53,27 @@ struct UndoSendBar: View {
                 .foregroundStyle(.white.opacity(0.85))
             Button(action: onUndo) {
                 Text("撤销发送")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(
+                        Color.white.opacity(0.16),
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+                    )
                     .foregroundStyle(.white)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color(red: 0.11, green: 0.13, blue: 0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(
+            MailTheme.inverseSurface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         .padding(.horizontal, 12)
     }
 }

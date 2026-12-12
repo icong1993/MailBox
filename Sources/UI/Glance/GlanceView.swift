@@ -88,9 +88,12 @@ struct GlanceView: View {
             Spacer()
         }
         .padding(12)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(
+            MailTheme.surface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
                 .stroke(MailTheme.dangerRed.opacity(0.35), lineWidth: 1)
         )
     }
@@ -107,7 +110,10 @@ struct GlanceView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MailTheme.warnBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(
+            MailTheme.warnBg,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+        )
     }
 
     private var generatingPlaceholderCard: some View {
@@ -119,11 +125,7 @@ struct GlanceView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 0)
     }
 
     private var idlePlaceholderCard: some View {
@@ -146,12 +148,7 @@ struct GlanceView: View {
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 24)
     }
 
     private var emptyPlaceholderCard: some View {
@@ -205,20 +202,32 @@ struct GlanceView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 8) {
-                metricBox(title: "未读扫描", value: state.sourceCount, color: MailTheme.ink)
-                metricBox(title: "焦点直达", value: state.focusCount, color: MailTheme.accent)
-                metricBox(title: "普通收件", value: state.normalCount, color: MailTheme.digestPurple)
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(MailTheme.divider)
+                    .frame(height: 0.5)
+
+                HStack(spacing: 0) {
+                    metricCell(title: "未读扫描", value: state.sourceCount, color: MailTheme.ink)
+                    Rectangle()
+                        .fill(MailTheme.divider)
+                        .frame(width: 0.5, height: 34)
+                    metricCell(title: "焦点直达", value: state.focusCount, color: MailTheme.accent)
+                    Rectangle()
+                        .fill(MailTheme.divider)
+                        .frame(width: 0.5, height: 34)
+                    metricCell(title: "普通收件", value: state.normalCount, color: MailTheme.digestPurple)
+                }
+                .padding(.vertical, 10)
+
+                Rectangle()
+                    .fill(MailTheme.divider)
+                    .frame(height: 0.5)
             }
 
             windowSwitcherRow(activeHours: state.windowHours)
         }
-        .padding(14)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: MailTheme.Spacing.cardPad)
     }
 
     private func windowSwitcherRow(activeHours: Int) -> some View {
@@ -235,13 +244,18 @@ struct GlanceView: View {
                         Task { await refreshOnline(windowHours: hours) }
                     }
                     .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    .padding(.horizontal, 9)
+                    .monospacedDigit()
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(
-                        isSelected ? MailTheme.accent : MailTheme.subtleSurface,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        isSelected ? MailTheme.ink : MailTheme.subtleSurface,
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
                     )
-                    .foregroundStyle(isSelected ? .white : MailTheme.ink)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            .stroke(isSelected ? Color.clear : MailTheme.divider, lineWidth: 1)
+                    )
+                    .foregroundStyle(isSelected ? MailTheme.surface : MailTheme.secondaryInk)
                     .buttonStyle(.plain)
                     .disabled(isRefreshing)
                 }
@@ -255,13 +269,13 @@ struct GlanceView: View {
         switch status {
         case .ready:
             fg = MailTheme.successGreen
-            bg = MailTheme.successGreen.opacity(0.14)
+            bg = MailTheme.successBg
         case .running:
             fg = MailTheme.accent
-            bg = MailTheme.accent.opacity(0.14)
+            bg = MailTheme.accentSoft
         case .error:
             fg = MailTheme.dangerRed
-            bg = MailTheme.dangerRed.opacity(0.14)
+            bg = MailTheme.urgentBg
         case .idle:
             fg = MailTheme.secondaryInk
             bg = MailTheme.subtleSurface
@@ -270,23 +284,22 @@ struct GlanceView: View {
             .font(.system(size: 11, weight: .bold))
             .padding(.horizontal, 7)
             .padding(.vertical, 2.5)
-            .background(bg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(bg, in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous))
             .foregroundStyle(fg)
     }
 
-    private func metricBox(title: String, value: Int, color: Color) -> some View {
+    private func metricCell(title: String, value: Int, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(MailTheme.secondaryInk)
             Text("\(value)")
-                .font(.system(size: 19, weight: .bold, design: .rounded))
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .monospacedDigit()
                 .foregroundStyle(color)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     // MARK: - Todos Section
@@ -310,13 +323,8 @@ struct GlanceView: View {
                     Text("当前没有待处理的待办事项。")
                         .font(.system(size: 13))
                         .foregroundStyle(MailTheme.secondaryInk)
-                        .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(MailTheme.divider, lineWidth: 1)
-                        )
+                        .mailCard(padding: 14)
                 } else {
                     ForEach(openTodos) { todo in
                         openTodoCard(todo, sourcesMap: res.sources)
@@ -334,12 +342,7 @@ struct GlanceView: View {
                     }
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(MailTheme.secondaryInk)
-                    .padding(12)
-                    .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(MailTheme.divider, lineWidth: 1)
-                    )
+                    .mailCard(padding: 12)
                 }
             }
         }
@@ -360,7 +363,7 @@ struct GlanceView: View {
                     .padding(.vertical, 2)
                     .background(
                         isHigh ? MailTheme.urgentBg : MailTheme.warnBg,
-                        in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
                     )
                     .foregroundStyle(isHigh ? MailTheme.urgentFg : MailTheme.warnFg)
 
@@ -402,7 +405,10 @@ struct GlanceView: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(MailTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(
+                            MailTheme.accentSoft,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
                         .foregroundStyle(MailTheme.accent)
                 }
                 .buttonStyle(.plain)
@@ -415,7 +421,14 @@ struct GlanceView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(
+                            MailTheme.subtleSurface,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                .stroke(MailTheme.divider, lineWidth: 1)
+                        )
                         .foregroundStyle(MailTheme.ink)
                 }
                 .buttonStyle(.plain)
@@ -428,7 +441,14 @@ struct GlanceView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(
+                            MailTheme.subtleSurface,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                .stroke(MailTheme.divider, lineWidth: 1)
+                        )
                         .foregroundStyle(MailTheme.secondaryInk)
                 }
                 .buttonStyle(.plain)
@@ -438,12 +458,7 @@ struct GlanceView: View {
             }
             .padding(.top, 2)
         }
-        .padding(13)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 13)
     }
 
     private func closedTodoRow(_ todo: V1GlanceTodoDTO) -> some View {
@@ -511,7 +526,7 @@ struct GlanceView: View {
             switch item.urgency {
             case .urgent: return (MailTheme.urgentFg, MailTheme.urgentBg)
             case .action: return (MailTheme.warnFg, MailTheme.warnBg)
-            case .info: return (MailTheme.accent, MailTheme.accent.opacity(0.14))
+            case .info: return (MailTheme.accent, MailTheme.accentSoft)
             }
         }()
 
@@ -521,7 +536,7 @@ struct GlanceView: View {
                     .font(.system(size: 10.5, weight: .bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(badgeColors.bg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .background(badgeColors.bg, in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous))
                     .foregroundStyle(badgeColors.fg)
 
                 if !item.tag.isEmpty {
@@ -529,7 +544,11 @@ struct GlanceView: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
+                                .stroke(MailTheme.divider, lineWidth: 1)
+                        )
                         .foregroundStyle(MailTheme.secondaryInk)
                 }
 
@@ -565,12 +584,7 @@ struct GlanceView: View {
 
             sourcePreviewLinks(messageIds: item.messageIds, inlineSources: [], sourcesMap: sourcesMap)
         }
-        .padding(13)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 13)
     }
 
     @ViewBuilder
@@ -638,12 +652,7 @@ struct GlanceView: View {
 
             sourcePreviewLinks(messageIds: item.messageIds, inlineSources: [], sourcesMap: sourcesMap)
         }
-        .padding(13)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 13)
     }
 
     @ViewBuilder
@@ -688,10 +697,11 @@ struct GlanceView: View {
                             .font(.system(size: 11.5, weight: .bold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(catColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .background(catColor.opacity(0.14), in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous))
                             .foregroundStyle(catColor)
                         Text("\(group.count) 封")
                             .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundStyle(MailTheme.secondaryInk)
                         Spacer()
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
@@ -717,9 +727,12 @@ struct GlanceView: View {
                     .padding(13)
             }
         }
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(
+            MailTheme.surface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
                 .stroke(MailTheme.divider, lineWidth: 1)
         )
     }
@@ -760,7 +773,14 @@ struct GlanceView: View {
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
-                        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(
+                            MailTheme.subtleSurface,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                .stroke(MailTheme.divider, lineWidth: 1)
+                        )
                     }
                     .buttonStyle(.plain)
                 }

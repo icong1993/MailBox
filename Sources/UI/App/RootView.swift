@@ -41,12 +41,18 @@ struct RootView: View {
                         }
                         .id(msg.id)
                     } else {
-                        VStack(spacing: 10) {
-                            Image(systemName: selectedDestination == .glance ? "sparkles" : "envelope.open")
-                                .font(.system(size: 40, weight: .light))
-                                .foregroundStyle(MailTheme.tertiaryInk)
+                        VStack(spacing: 12) {
+                            ZStack {
+                                Circle()
+                                    .fill(MailTheme.surface)
+                                    .frame(width: 64, height: 64)
+                                    .overlay(Circle().stroke(MailTheme.divider, lineWidth: 1))
+                                Image(systemName: selectedDestination == .glance ? "sparkles" : "envelope.open")
+                                    .font(.system(size: 26, weight: .light))
+                                    .foregroundStyle(MailTheme.tertiaryInk)
+                            }
                             Text(selectedDestination == .glance ? "选择一条速览邮件开始阅读" : "选择一封邮件开始阅读")
-                                .font(.system(size: 16))
+                                .font(.system(size: 15.5, weight: .medium))
                                 .foregroundStyle(MailTheme.secondaryInk)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

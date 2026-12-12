@@ -26,6 +26,7 @@ struct FeedbackRuleSheet: View {
                     .pickerStyle(.inline)
                     .labelsHidden()
                 }
+                .listRowBackground(MailTheme.surface)
 
                 Section {
                     Toggle("同时为该发件人创建规则", isOn: $createRule)
@@ -42,14 +43,17 @@ struct FeedbackRuleSheet: View {
                 } footer: {
                     Text("创建规则后，未来同发件人或同域名来信将直接按此策略处理。")
                 }
+                .listRowBackground(MailTheme.surface)
 
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
                             .foregroundStyle(MailTheme.dangerRed)
                     }
+                    .listRowBackground(MailTheme.surface)
                 }
             }
+            .mailFormCanvas()
             .navigationTitle("纠正 AI 分类")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

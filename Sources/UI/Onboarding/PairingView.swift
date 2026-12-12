@@ -53,7 +53,10 @@ struct PairingView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(canSubmit ? MailTheme.accent : MailTheme.divider, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(
+                            canSubmit ? MailTheme.accent : MailTheme.tertiaryInk,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
                         .foregroundStyle(.white)
                     }
                     .disabled(!canSubmit || isPairing)
@@ -83,7 +86,7 @@ struct PairingView: View {
                     .fill(MailTheme.accent)
                     .frame(width: 52, height: 52)
                 Image(systemName: "envelope.fill")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 23, weight: .semibold))
                     .foregroundStyle(.white)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -107,14 +110,16 @@ struct PairingView: View {
                 .autocorrectionDisabled()
                 .font(.system(size: 15, design: .monospaced))
                 .padding(12)
-                .background(MailTheme.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(
+                    MailTheme.subtleSurface,
+                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        .stroke(MailTheme.divider, lineWidth: 1)
+                )
         }
-        .padding(14)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 14)
     }
 
     private var step2PublicKeyCard: some View {
@@ -133,7 +138,14 @@ struct PairingView: View {
                 .textSelection(.enabled)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(MailTheme.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(
+                    MailTheme.subtleSurface,
+                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        .stroke(MailTheme.divider, lineWidth: 1)
+                )
 
             HStack(spacing: 10) {
                 Button {
@@ -146,7 +158,10 @@ struct PairingView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(MailTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(
+                            MailTheme.accentSoft,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        )
                         .foregroundStyle(MailTheme.accent)
                 }
 
@@ -156,7 +171,14 @@ struct PairingView: View {
                             .font(.system(size: 14, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .background(
+                                MailTheme.subtleSurface,
+                                in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                    .stroke(MailTheme.divider, lineWidth: 1)
+                            )
                             .foregroundStyle(MailTheme.ink)
                     }
                 }
@@ -180,12 +202,7 @@ struct PairingView: View {
                 .foregroundStyle(MailTheme.secondaryInk)
             }
         }
-        .padding(14)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 14)
     }
 
     private var step3TokenCard: some View {
@@ -208,20 +225,23 @@ struct PairingView: View {
                 .autocorrectionDisabled()
                 .font(.system(size: 14, design: .monospaced))
                 .padding(12)
-                .background(MailTheme.canvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(
+                    MailTheme.subtleSurface,
+                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                        .stroke(MailTheme.divider, lineWidth: 1)
+                )
         }
-        .padding(14)
-        .background(MailTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
+        .mailCard(padding: 14)
     }
 
     private func stepHeader(number: String, title: String) -> some View {
         HStack(spacing: 8) {
             Text(number)
                 .font(.system(size: 12, weight: .bold))
+                .monospacedDigit()
                 .frame(width: 20, height: 20)
                 .background(MailTheme.ink, in: Circle())
                 .foregroundStyle(MailTheme.surface)

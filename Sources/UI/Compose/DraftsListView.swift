@@ -20,6 +20,7 @@ struct DraftsListView: View {
                             Spacer()
                             Text(DateFormatting.shortListTimestamp(draft.updatedAt))
                                 .font(.system(size: 12.5))
+                                .monospacedDigit()
                                 .foregroundStyle(MailTheme.tertiaryInk)
                         }
                         Text(draft.subject.isEmpty ? "（无主题）" : draft.subject)
@@ -29,12 +30,14 @@ struct DraftsListView: View {
                         Text(draft.textBody.isEmpty ? "（无正文）" : draft.textBody)
                             .font(.system(size: 13.5))
                             .foregroundStyle(MailTheme.secondaryInk)
+                            .lineSpacing(1.5)
                             .lineLimit(2)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 5)
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(MailTheme.surface)
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
                         Task { await deleteDraft(draft) }
