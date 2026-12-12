@@ -277,11 +277,10 @@ struct ServerSettingsView: View {
                     }
 
                     Toggle("焦点邮件秒级推送", isOn: boolBinding(\.barkSummaries))
-                    Toggle("推送每日早报", isOn: boolBinding(\.barkDigests))
                     Toggle("非紧急通知静默入列表", isOn: boolBinding(\.barkQuiet))
                     Toggle("验证码自动写入剪贴板", isOn: boolBinding(\.barkAutoCopyOtp))
 
-                    if let status = barkStatus, !status.configured && (current.barkSummaries || current.barkDigests) {
+                    if let status = barkStatus, !status.configured && current.barkSummaries {
                         Text("请先在 Worker 配置 BARK_DEVICE_KEY 与 BARK_ENCRYPT_KEY 后再开启推送。")
                             .font(.system(size: 12))
                             .foregroundStyle(MailTheme.warnFg)
@@ -313,12 +312,53 @@ struct ServerSettingsView: View {
 
                 Section {
                     Toggle("转发邮件时同步推送", isOn: boolBinding(\.telegramSummaries))
-                    Toggle("同步推送每日早报", isOn: boolBinding(\.telegramDigests))
                     Toggle("非紧急通知静音投递", isOn: boolBinding(\.telegramQuiet))
                 } header: {
                     Text("Telegram 同步推送")
                 } footer: {
                     Text("开启静音投递后，普通消息静默送达，含验证码或高重要度来信仍正常响铃提醒；Bot Token 与 Chat ID 请在 Web 看板或 Wrangler 中配置。")
+                }
+
+                Section {
+                    Toggle("收到新邮件时自动刷新 AI 速览", isOn: boolBinding(\.glanceEnabled))
+
+                    Stepper(
+                        value: Binding(
+                            get: { min(max(draft?.glanceWindowHours ?? 24, 1), 168) },
+                            set: { draft?.glanceWindowHours = $0 }
+                        ),
+                        in: 1...168,
+                        step: 1
+                    ) {
+                        HStack {
+                            Text("速览回溯窗口")
+                            Spacer()
+                            Text("\(current.glanceWindowHours) 小时")
+                                .foregroundStyle(MailTheme.secondaryInk)
+                                .monospacedDigit()
+                        }
+                    }
+
+                    Stepper(
+                        value: Binding(
+                            get: { min(max(draft?.glanceMaxMessages ?? 50, 5), 100) },
+                            set: { draft?.glanceMaxMessages = $0 }
+                        ),
+                        in: 5...100,
+                        step: 5
+                    ) {
+                        HStack {
+                            Text("单次分析邮件上限")
+                            Spacer()
+                            Text("\(current.glanceMaxMessages) 封")
+                                .foregroundStyle(MailTheme.secondaryInk)
+                                .monospacedDigit()
+                        }
+                    }
+                } header: {
+                    Text("AI 速览")
+                } footer: {
+                    Text("关闭自动刷新后，仍可在「AI 速览」页面手动触发生成或切换窗口；邮件范围限制为最近 1–168 小时、最多 100 封。")
                 }
 
                 if let ro = response?.readonly {

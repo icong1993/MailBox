@@ -6,7 +6,6 @@ struct RootView: View {
 
     @State private var selectedDestination: MailboxDestination? = .view(.focus)
     @State private var selectedMessage: MessageEntity? = nil
-    @State private var selectedDigestId: String? = nil
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var compactPath = NavigationPath([MailboxDestination.view(.focus)])
 
@@ -17,11 +16,6 @@ struct RootView: View {
                     MailboxesView()
                         .navigationDestination(for: MailboxDestination.self) { dest in
                             compactDestinationView(for: dest)
-                        }
-                        .navigationDestination(for: DigestDetailRoute.self) { route in
-                            DigestDetailView(digestId: route.id, titleHint: route.titleHint) { messageId in
-                                Task { await openMessageFromDigest(id: messageId) }
-                            }
                         }
                         .navigationDestination(for: MessageEntity.self) { msg in
                             ThreadDetailView(initialMessage: msg, database: app.database) {
@@ -46,17 +40,12 @@ struct RootView: View {
                             selectedMessage = nil
                         }
                         .id(msg.id)
-                    } else if selectedDestination == .digestHistory, let digestId = selectedDigestId {
-                        DigestDetailView(digestId: digestId) { messageId in
-                            Task { await openMessageFromDigest(id: messageId) }
-                        }
-                        .id(digestId)
                     } else {
                         VStack(spacing: 10) {
-                            Image(systemName: selectedDestination == .digestHistory ? "sun.horizon" : "envelope.open")
+                            Image(systemName: selectedDestination == .glance ? "sparkles" : "envelope.open")
                                 .font(.system(size: 40, weight: .light))
                                 .foregroundStyle(MailTheme.tertiaryInk)
-                            Text(selectedDestination == .digestHistory ? "选择一期早报开始阅读" : "选择一封邮件开始阅读")
+                            Text(selectedDestination == .glance ? "选择一条速览邮件开始阅读" : "选择一封邮件开始阅读")
                                 .font(.system(size: 16))
                                 .foregroundStyle(MailTheme.secondaryInk)
                         }
@@ -70,14 +59,10 @@ struct RootView: View {
         .tint(MailTheme.accent)
         .onAppear {
             triggerDeepLinkIfNeeded()
-            triggerDigestDeepLinkIfNeeded()
             triggerDestinationDeepLinkIfNeeded()
         }
         .onChange(of: app.pendingDeepLinkMessageId) { _, _ in
             triggerDeepLinkIfNeeded()
-        }
-        .onChange(of: app.pendingDeepLinkDigestId) { _, _ in
-            triggerDigestDeepLinkIfNeeded()
         }
         .onChange(of: app.pendingDeepLinkDestination) { _, _ in
             triggerDestinationDeepLinkIfNeeded()
@@ -90,21 +75,6 @@ struct RootView: View {
         Task { await openDeepLinkedMessage(id: messageId) }
     }
 
-    private func triggerDigestDeepLinkIfNeeded() {
-        guard let digestId = app.pendingDeepLinkDigestId else { return }
-        app.pendingDeepLinkDigestId = nil
-        if horizontalSizeClass == .compact {
-            var nextPath = NavigationPath()
-            nextPath.append(MailboxDestination.digestHistory)
-            nextPath.append(DigestDetailRoute(id: digestId, titleHint: nil))
-            compactPath = nextPath
-        } else {
-            selectedDestination = .digestHistory
-            selectedMessage = nil
-            selectedDigestId = digestId
-        }
-    }
-
     private func triggerDestinationDeepLinkIfNeeded() {
         guard let dest = app.pendingDeepLinkDestination else { return }
         app.pendingDeepLinkDestination = nil
@@ -113,9 +83,6 @@ struct RootView: View {
         } else {
             selectedDestination = dest
             selectedMessage = nil
-            if dest != .digestHistory {
-                selectedDigestId = nil
-            }
         }
     }
 
@@ -148,15 +115,14 @@ struct RootView: View {
             compactPath = nextPath
         } else {
             selectedDestination = .view(.focus)
-            selectedDigestId = nil
             selectedMessage = msg
         }
     }
 
     @MainActor
-    private func openMessageFromDigest(id messageId: String) async {
+    private func openMessageFromGlance(id messageId: String) async {
         guard let msg = await resolveMessageById(id: messageId) else {
-            app.showToast("该邮件原文已过期清理，当前早报保留了完整摘要", isError: false)
+            app.showToast("该邮件已清理或暂不可用", isError: false)
             return
         }
 
@@ -172,16 +138,10 @@ struct RootView: View {
         switch dest {
         case .drafts:
             DraftsListView()
-        case .digestQueue:
-            DigestQueueView(selectedMessage: .constant(nil)) { msg in
-                compactPath.append(msg)
+        case .glance:
+            GlanceView { messageId in
+                Task { await openMessageFromGlance(id: messageId) }
             }
-        case .digestHistory:
-            DigestHistoryView(
-                selectedDigestId: .constant(nil),
-                onOpenQueue: { compactPath.append(MailboxDestination.digestQueue) },
-                onOpenDigest: { route in compactPath.append(route) }
-            )
         default:
             MessageListView(destination: dest, selectedMessage: .constant(nil)) { msg in
                 compactPath.append(msg)
@@ -194,19 +154,10 @@ struct RootView: View {
         switch dest {
         case .drafts:
             DraftsListView()
-        case .digestQueue:
-            DigestQueueView(selectedMessage: $selectedMessage)
-        case .digestHistory:
-            DigestHistoryView(
-                selectedDigestId: Binding(
-                    get: { selectedDigestId },
-                    set: { newId in
-                        selectedMessage = nil
-                        selectedDigestId = newId
-                    }
-                ),
-                onOpenQueue: { selectedDestination = .digestQueue }
-            )
+        case .glance:
+            GlanceView { messageId in
+                Task { await openMessageFromGlance(id: messageId) }
+            }
         default:
             MessageListView(destination: dest, selectedMessage: $selectedMessage)
         }

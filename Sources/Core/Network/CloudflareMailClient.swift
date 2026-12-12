@@ -280,8 +280,8 @@ final class CloudflareMailClient: @unchecked Sendable {
         try await requestJSON(method: "GET", path: "/messages/\(id)")
     }
 
-    func fetchMessageBody(id: String, allowRemoteImages: Bool = false) async throws -> V1MessageBodyResponse {
-        let items = allowRemoteImages ? [URLQueryItem(name: "remoteImages", value: "1")] : []
+    func fetchMessageBody(id: String, remoteImages: RemoteImagesMode = .auto) async throws -> V1MessageBodyResponse {
+        let items = [URLQueryItem(name: "remoteImages", value: remoteImages.rawValue)]
         return try await requestJSON(method: "GET", path: "/messages/\(id)/body", queryItems: items)
     }
 
@@ -327,25 +327,35 @@ final class CloudflareMailClient: @unchecked Sendable {
         )
     }
 
-    func fetchLatestDigest(limit: Int = 50) async throws -> V1DigestLatestResponse {
+    // MARK: - AI Glance
+
+    func fetchGlance() async throws -> V1GlanceResponse {
+        try await requestJSON(method: "GET", path: "/glance")
+    }
+
+    func refreshGlance(windowHours: Int? = nil) async throws -> V1GlanceResponse {
         try await requestJSON(
-            method: "GET",
-            path: "/digests/latest",
-            queryItems: [URLQueryItem(name: "limit", value: String(limit))]
+            method: "POST",
+            path: "/glance/refresh",
+            body: V1GlanceRefreshRequest(windowHours: windowHours),
+            timeoutInterval: 65
         )
     }
 
-    func fetchDigests(cursor: String? = nil, limit: Int = 30) async throws -> V1DigestListResponse {
-        var items = [URLQueryItem(name: "limit", value: String(limit))]
-        if let cursor, !cursor.isEmpty {
-            items.append(URLQueryItem(name: "cursor", value: cursor))
-        }
-        return try await requestJSON(method: "GET", path: "/digests", queryItems: items)
-    }
-
-    func fetchDigestDetail(id: String) async throws -> V1DigestDetailDTO {
+    func patchGlanceTodo(
+        id: String,
+        status: GlanceTodoStatus,
+        markMessagesRead: Bool = false
+    ) async throws -> V1PatchGlanceTodoResponse {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        return try await requestJSON(method: "GET", path: "/digests/\(encoded)")
+        return try await requestJSON(
+            method: "PATCH",
+            path: "/glance/todos/\(encoded)",
+            body: V1PatchGlanceTodoRequest(
+                status: status,
+                markMessagesRead: markMessagesRead ? true : nil
+            )
+        )
     }
 
     // MARK: - AI Assistant

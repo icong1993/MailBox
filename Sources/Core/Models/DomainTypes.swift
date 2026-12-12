@@ -56,13 +56,27 @@ enum MailImportance: String, Codable, CaseIterable, Hashable, Sendable {
 
 enum MailAction: String, Codable, CaseIterable, Hashable, Sendable {
     case forward
-    case digest
+    case inbox
     case quarantine
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if raw == "digest" {
+            self = .inbox
+            return
+        }
+        guard let parsed = MailAction(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid MailAction: \(raw)")
+            )
+        }
+        self = parsed
+    }
 
     var displayName: String {
         switch self {
         case .forward: return "焦点直达"
-        case .digest: return "每日早报"
+        case .inbox: return "普通收件"
         case .quarantine: return "静默隔离"
         }
     }
@@ -70,7 +84,7 @@ enum MailAction: String, Codable, CaseIterable, Hashable, Sendable {
     var systemImage: String {
         switch self {
         case .forward: return "tray.fill"
-        case .digest: return "newspaper.fill"
+        case .inbox: return "tray"
         case .quarantine: return "shield.slash.fill"
         }
     }
@@ -78,14 +92,28 @@ enum MailAction: String, Codable, CaseIterable, Hashable, Sendable {
 
 enum StoredAction: String, Codable, Hashable, Sendable {
     case forward
-    case digest
+    case inbox
     case quarantine
     case sent
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if raw == "digest" {
+            self = .inbox
+            return
+        }
+        guard let parsed = StoredAction(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid StoredAction: \(raw)")
+            )
+        }
+        self = parsed
+    }
 
     var displayName: String {
         switch self {
         case .forward: return "焦点"
-        case .digest: return "早报"
+        case .inbox: return "收件"
         case .quarantine: return "隔离"
         case .sent: return "已发送"
         }
@@ -181,7 +209,7 @@ struct ClassifierTrace: Codable, Hashable, Sendable {
 
 enum MailboxViewKind: String, Codable, CaseIterable, Hashable, Identifiable, Sendable {
     case focus
-    case digest
+    case inbox
     case quarantine
     case snoozed
     case sent
@@ -191,10 +219,24 @@ enum MailboxViewKind: String, Codable, CaseIterable, Hashable, Identifiable, Sen
 
     var id: String { rawValue }
 
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if raw == "digest" {
+            self = .inbox
+            return
+        }
+        guard let parsed = MailboxViewKind(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid MailboxViewKind: \(raw)")
+            )
+        }
+        self = parsed
+    }
+
     var title: String {
         switch self {
         case .focus: return "焦点收件箱"
-        case .digest: return "每日早报"
+        case .inbox: return "普通收件"
         case .quarantine: return "静默隔离"
         case .snoozed: return "稍后提醒"
         case .sent: return "已发送"
@@ -207,7 +249,7 @@ enum MailboxViewKind: String, Codable, CaseIterable, Hashable, Identifiable, Sen
     var systemImage: String {
         switch self {
         case .focus: return "tray.fill"
-        case .digest: return "newspaper.fill"
+        case .inbox: return "tray"
         case .quarantine: return "shield.slash.fill"
         case .snoozed: return "clock.fill"
         case .sent: return "paperplane.fill"
@@ -281,8 +323,7 @@ enum MailboxDestination: Hashable, Sendable {
     case keyInfoOnly
     case origin(ForwardOrigin)
     case drafts
-    case digestQueue
-    case digestHistory
+    case glance
 }
 
 enum OTPCopyAction: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {

@@ -62,11 +62,18 @@ struct MailboxesView: View {
                 count: app.syncEngine.keyInfoUnreadCount
             )
             mailboxRow(
-                destination: .digestHistory,
-                title: "每日早报",
-                icon: "sun.horizon.fill",
+                destination: .glance,
+                title: "AI 速览",
+                icon: "sparkles",
                 iconColor: MailTheme.digestPurple,
-                count: app.syncEngine.counts.digestPending
+                count: app.syncEngine.openGlanceTodosCount
+            )
+            mailboxRow(
+                destination: .view(.inbox),
+                title: "普通收件",
+                icon: "tray.fill",
+                iconColor: MailTheme.accent,
+                count: app.syncEngine.counts.inboxUnread
             )
             mailboxRow(
                 destination: .view(.starred),
@@ -124,13 +131,6 @@ struct MailboxesView: View {
         }
 
         Section {
-            mailboxRow(
-                destination: .view(.digest),
-                title: "早报邮件归档",
-                icon: "newspaper.fill",
-                iconColor: MailTheme.digestPurple,
-                count: 0
-            )
             mailboxRow(
                 destination: .drafts,
                 title: "草稿箱",

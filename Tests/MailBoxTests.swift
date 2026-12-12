@@ -40,7 +40,6 @@ final class MailBoxTests: XCTestCase {
             path: "ai",
             escalated: false,
             dmarc: .pass,
-            digested: false,
             hasRaw: true,
             hasAttachments: false,
             isRead: isRead,
@@ -187,7 +186,7 @@ final class MailBoxTests: XCTestCase {
         let m2 = MessageEntity(from: makeSummaryDTO(
             id: "s2",
             fromAddress: "billing@example.com",
-            action: .digest,
+            action: .inbox,
             archivedAt: "2026-12-08T02:00:00.000Z"
         ))
         let m3 = MessageEntity(from: makeSummaryDTO(
@@ -310,7 +309,6 @@ final class MailBoxTests: XCTestCase {
             immediateDelivery: .summary,
             retentionDays: 180,
             telegramSummaries: true,
-            telegramDigests: false,
             telegramQuiet: true
         )
 
@@ -328,7 +326,7 @@ final class MailBoxTests: XCTestCase {
     }
 
     func testRuleTestRequestAndResponseCodable() throws {
-        let categoryPolicy = CategoryPolicy(description: "Test category", action: .digest, review: false)
+        let categoryPolicy = CategoryPolicy(description: "Test category", action: .inbox, review: false)
         var categories: [String: CategoryPolicy] = [:]
         for cat in MailCategory.allCases {
             categories[cat.rawValue] = categoryPolicy
@@ -340,12 +338,12 @@ final class MailBoxTests: XCTestCase {
                     enabled: true,
                     match: .domain,
                     value: "github.com",
-                    action: .digest,
-                    note: "digest updates"
+                    action: .inbox,
+                    note: "inbox updates"
                 ),
             ],
             categories: categories,
-            guidance: "Prefer digest for weekly newsletters",
+            guidance: "Prefer inbox for weekly newsletters",
             quarantineMinConfidence: 0.85,
             escalationConfidence: 0.75,
             reviewHighImportance: true,
@@ -362,7 +360,7 @@ final class MailBoxTests: XCTestCase {
         {
           "message": {
             "id": "msg-test-1",
-            "subject": "Weekly Digest",
+            "subject": "Weekly Newsletter",
             "fromAddress": "news@github.com",
             "receivedAt": "2026-12-08T08:00:00.000Z"
           },
@@ -374,7 +372,7 @@ final class MailBoxTests: XCTestCase {
             "path": "clairic"
           },
           "after": {
-            "action": "digest",
+            "action": "inbox",
             "reason": "命中发件人规则",
             "source": "rule",
             "category": null,
@@ -384,7 +382,7 @@ final class MailBoxTests: XCTestCase {
             "path": "rule",
             "senderRule": {
               "id": "rule0001",
-              "action": "digest",
+              "action": "inbox",
               "label": "domain:github.com"
             },
             "trace": {
@@ -409,11 +407,19 @@ final class MailBoxTests: XCTestCase {
         let decoded = try JSONDecoder().decode(RuleTestResponse.self, from: Data(responseJSON.utf8))
         XCTAssertTrue(decoded.isChanged)
         XCTAssertEqual(decoded.before.action, .forward)
-        XCTAssertEqual(decoded.after.action, .digest)
-        XCTAssertEqual(decoded.after.senderRule?.action, .digest)
+        XCTAssertEqual(decoded.after.action, .inbox)
+        XCTAssertEqual(decoded.after.senderRule?.action, .inbox)
         XCTAssertEqual(decoded.after.trace?.steps.count, 1)
         XCTAssertEqual(decoded.durationMs, 1420)
         XCTAssertEqual(ClassifierPathFormatter.displayName(for: "clairic+llm"), "双模型复核")
+
+        // 向后兼容旧版 "digest" 字符串枚举解码
+        let legacyAction = try JSONDecoder().decode(MailAction.self, from: Data("\"digest\"".utf8))
+        let legacyStored = try JSONDecoder().decode(StoredAction.self, from: Data("\"digest\"".utf8))
+        let legacyRuleAction = try JSONDecoder().decode(SenderRuleAction.self, from: Data("\"digest\"".utf8))
+        XCTAssertEqual(legacyAction, .inbox)
+        XCTAssertEqual(legacyStored, .inbox)
+        XCTAssertEqual(legacyRuleAction, .inbox)
     }
 
     func testServerSettingsResponseCodableAndValidation() throws {
@@ -433,7 +439,10 @@ final class MailBoxTests: XCTestCase {
             "retentionDays": 180,
             "telegramSummaries": true,
             "telegramDigests": true,
-            "telegramQuiet": false
+            "telegramQuiet": false,
+            "glanceEnabled": true,
+            "glanceWindowHours": 24,
+            "glanceMaxMessages": 50
           },
           "meta": {
             "updatedBy": "admin@example.com",
@@ -452,8 +461,10 @@ final class MailBoxTests: XCTestCase {
             "immediateDelivery": "summary",
             "retentionDays": 90,
             "telegramSummaries": false,
-            "telegramDigests": false,
-            "telegramQuiet": true
+            "telegramQuiet": true,
+            "glanceEnabled": true,
+            "glanceWindowHours": 24,
+            "glanceMaxMessages": 50
           },
           "readonly": {
             "destination": "inbox@example.com",
@@ -471,6 +482,9 @@ final class MailBoxTests: XCTestCase {
         XCTAssertEqual(decoded.data.immediateDelivery, .both)
         XCTAssertEqual(decoded.data.retentionDays, 180)
         XCTAssertTrue(decoded.data.aiGatewayCollectLog)
+        XCTAssertTrue(decoded.data.glanceEnabled)
+        XCTAssertEqual(decoded.data.glanceWindowHours, 24)
+        XCTAssertEqual(decoded.data.glanceMaxMessages, 50)
         XCTAssertEqual(decoded.defaults?.retentionDays, 90)
         XCTAssertEqual(decoded.readonly?.destination, "inbox@example.com")
         XCTAssertEqual(decoded.readonly?.trustedAuthservSuffix, "mx.cloudflare.net")
@@ -497,8 +511,10 @@ final class MailBoxTests: XCTestCase {
         bad.llmModel = "invalid-model"
         bad.retentionDays = 0
         bad.aiGatewayId = "bad_gateway!"
+        bad.glanceWindowHours = 0
+        bad.glanceMaxMessages = 200
         let errs = bad.validationErrors()
-        XCTAssertEqual(errs.count, 4)
+        XCTAssertEqual(errs.count, 6)
 
         let invalidSubjectRule = SenderRule(
             id: "subj01",
@@ -567,32 +583,40 @@ final class MailBoxTests: XCTestCase {
             .message(id: msgId)
         )
         XCTAssertEqual(
+            MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://glance"))),
+            .glance
+        )
+        XCTAssertEqual(
+            MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox:///glance"))),
+            .glance
+        )
+        XCTAssertEqual(
             MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://digest"))),
-            .digestList
+            .glance
         )
         XCTAssertEqual(
             MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://digests"))),
-            .digestList
+            .glance
         )
         XCTAssertEqual(
             MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox:///digest"))),
-            .digestList
+            .glance
         )
         XCTAssertEqual(
             MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://digest/\(msgId)"))),
-            .digest(id: msgId)
+            .glance
         )
         XCTAssertEqual(
             MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://digests/\(msgId)"))),
-            .digest(id: msgId)
+            .glance
         )
         XCTAssertEqual(
             MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://digest?id=\(msgId)"))),
-            .digest(id: msgId)
+            .glance
         )
         XCTAssertEqual(
             MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox:///digest/\(msgId)"))),
-            .digest(id: msgId)
+            .glance
         )
         XCTAssertNil(MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://digest/bad!"))))
         XCTAssertEqual(
@@ -603,103 +627,226 @@ final class MailBoxTests: XCTestCase {
         XCTAssertNil(MailBoxDeepLink.parse(try XCTUnwrap(URL(string: "mailbox://message/bad!"))))
     }
 
-    func testDigestDTOsAndDatabaseCacheMigration() throws {
-        let listJSON = """
+    func testGlanceDTOsBodyDecisionAndV4Storage() throws {
+        let countsV2JSON = """
         {
-          "items": [
-            {
-              "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
-              "digestDate": "2026-12-09",
-              "dateLabel": "2026年12月9日",
-              "title": "邮件日报 2026年12月9日：2 封待看，1 封已隔离",
-              "timezone": "Asia/Shanghai",
-              "counts": { "pending": 2, "quarantined": 1, "forwarded": 3, "total": 6 },
-              "classifiedCount": 5,
-              "escalatedCount": 1,
-              "modelLine": "AI 分类 5 封，其中 1 封交给通用模型复核。",
-              "categorySummary": [
-                { "category": "newsletter", "label": "订阅", "count": 2 }
-              ],
-              "createdAt": "2026-12-09T00:00:00.000Z"
-            }
-          ],
-          "nextCursor": "2026-12-09T00:00:00.000Z|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
-          "pendingCount": 4
+          "focusUnread": 2,
+          "inboxUnread": 5,
+          "quarantineUnread": 1,
+          "snoozedCount": 0,
+          "totalUnread": 8
         }
         """
-        let decodedList = try JSONDecoder().decode(V1DigestListResponse.self, from: Data(listJSON.utf8))
-        XCTAssertEqual(decodedList.pendingCount, 4)
-        XCTAssertEqual(decodedList.items.first?.counts.total, 6)
-        XCTAssertEqual(decodedList.items.first?.categorySummary.first?.category, .newsletter)
+        let countsV2 = try JSONDecoder().decode(MailboxCounts.self, from: Data(countsV2JSON.utf8))
+        XCTAssertEqual(countsV2.inboxUnread, 5)
 
-        let detailJSON = """
+        let legacyCountsJSON = """
         {
-          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
-          "digestDate": "2026-12-09",
-          "dateLabel": "2026年12月9日",
-          "title": "邮件日报 2026年12月9日：1 封待看，0 封已隔离",
-          "timezone": "Asia/Shanghai",
-          "counts": { "pending": 1, "quarantined": 0, "forwarded": 0, "total": 1 },
-          "classifiedCount": 1,
-          "escalatedCount": 0,
-          "modelLine": "",
-          "categorySummary": [
-            { "category": "transaction", "label": "交易", "count": 1 }
-          ],
-          "createdAt": "2026-12-09T00:00:00.000Z",
-          "groups": [
+          "focusUnread": 1,
+          "digestPending": 3,
+          "quarantineUnread": 0,
+          "snoozedCount": 1,
+          "totalUnread": 4
+        }
+        """
+        let legacyCounts = try JSONDecoder().decode(MailboxCounts.self, from: Data(legacyCountsJSON.utf8))
+        XCTAssertEqual(legacyCounts.inboxUnread, 3)
+
+        let bodyAutoJSON = """
+        {
+          "id": "m-body-1",
+          "text": "Hello",
+          "html": "<p>Hi</p><img src=\\"https://cdn.example.com/logo.png\\">",
+          "hasRemoteImages": true,
+          "remoteImagesShown": true,
+          "remoteImagesDecision": {
+            "decision": "show",
+            "source": "ai",
+            "confidence": 0.93
+          },
+          "attachments": []
+        }
+        """
+        let decodedBody = try JSONDecoder().decode(V1MessageBodyResponse.self, from: Data(bodyAutoJSON.utf8))
+        XCTAssertTrue(decodedBody.remoteImagesShown)
+        XCTAssertEqual(decodedBody.remoteImagesDecision?.decision, "show")
+        XCTAssertEqual(decodedBody.remoteImagesDecision?.source, "ai")
+        XCTAssertEqual(decodedBody.remoteImagesDecision?.confidence, 0.93)
+
+        let legacyBodyJSON = """
+        {
+          "id": "m-body-legacy",
+          "text": "Legacy",
+          "html": null,
+          "hasRemoteImages": false,
+          "attachments": []
+        }
+        """
+        let legacyBody = try JSONDecoder().decode(V1MessageBodyResponse.self, from: Data(legacyBodyJSON.utf8))
+        XCTAssertFalse(legacyBody.remoteImagesShown)
+        XCTAssertNil(legacyBody.remoteImagesDecision)
+
+        let db = try MailDatabase(path: nil)
+        try db.saveBodyCache(BodyCacheEntity(from: decodedBody))
+        let cachedBody = try XCTUnwrap(try db.cachedBody(id: "m-body-1"))
+        XCTAssertTrue(cachedBody.allowRemoteImages)
+        XCTAssertEqual(cachedBody.remoteImagesDecision, "show")
+        XCTAssertEqual(cachedBody.remoteImagesDecisionSource, "ai")
+        let hydratedBody = cachedBody.toBodyResponse()
+        XCTAssertTrue(hydratedBody.remoteImagesShown)
+        XCTAssertEqual(hydratedBody.remoteImagesDecision?.source, "ai")
+
+        let glanceJSON = """
+        {
+          "state": {
+            "status": "ready",
+            "windowHours": 24,
+            "windowMaxMessages": 50,
+            "windowStart": "2026-12-11T02:00:00.000Z",
+            "windowEnd": "2026-12-12T02:00:00.000Z",
+            "sourceCount": 3,
+            "focusCount": 1,
+            "normalCount": 2,
+            "latestMessageAt": "2026-12-12T01:30:00.000Z",
+            "triggerReason": "email",
+            "triggerMessageId": "11111111-1111-4111-8111-111111111111",
+            "report": {
+              "overview": "最近 24 小时共 3 封未读，1 项紧急账单需要今日处理。",
+              "importantItems": [
+                {
+                  "id": "imp-1",
+                  "title": "Cloudflare 账单扣款失败",
+                  "summary": "请于今天 23:59 前更新信用卡。",
+                  "urgency": "urgent",
+                  "tag": "今天截止",
+                  "messageIds": ["11111111-1111-4111-8111-111111111111"],
+                  "threadIds": ["thread-1"],
+                  "senderSummary": "Cloudflare Billing",
+                  "keyInfo": { "amount": "$20.00", "deadline": "今天 23:59" }
+                }
+              ],
+              "normalItems": [
+                {
+                  "id": "norm-1",
+                  "title": "GitHub 周报更新",
+                  "summary": "本周仓库动态汇总。",
+                  "category": "notification",
+                  "messageIds": ["22222222-2222-4222-8222-222222222222"],
+                  "senderSummary": "GitHub",
+                  "keyInfo": {}
+                }
+              ],
+              "lowPriorityGroups": [
+                {
+                  "category": "promotion",
+                  "label": "促销推广",
+                  "count": 1,
+                  "summary": "1 封周末优惠通知。",
+                  "messageIds": ["33333333-3333-4333-8333-333333333333"]
+                }
+              ]
+            },
+            "lastError": null,
+            "generation": 4,
+            "updatedAt": "2026-12-12T02:00:05.000Z",
+            "lastSucceededAt": "2026-12-12T02:00:05.000Z"
+          },
+          "todos": [
             {
-              "category": "transaction",
-              "label": "交易",
-              "items": [
+              "id": "todo-1",
+              "fingerprint": "update-cf-card",
+              "title": "更换 Cloudflare 扣款银行卡",
+              "detail": "避免服务暂停",
+              "priority": "high",
+              "dueAt": "今天 23:59",
+              "status": "open",
+              "sourceMessageIds": ["11111111-1111-4111-8111-111111111111"],
+              "sourceThreadIds": ["thread-1"],
+              "firstSeenAt": "2026-12-12T02:00:05.000Z",
+              "lastSeenAt": "2026-12-12T02:00:05.000Z",
+              "completedAt": null,
+              "updatedAt": "2026-12-12T02:00:05.000Z",
+              "sources": [
                 {
                   "id": "11111111-1111-4111-8111-111111111111",
-                  "receivedAt": "2026-12-08T10:00:00.000Z",
-                  "time": "18:00",
-                  "fromAddress": "billing@example.com",
-                  "fromName": "Billing",
-                  "toAddress": "me@example.com",
-                  "sender": "Billing <billing@example.com>",
-                  "subject": "十二月账单",
-                  "category": "transaction",
-                  "importance": "normal",
-                  "summary": "账单金额 ¥128.00",
-                  "keyInfo": { "amount": "¥128.00" },
-                  "reason": "账单归入早报",
-                  "dmarc": "pass"
+                  "subject": "Payment failed",
+                  "fromAddress": "billing@cloudflare.com",
+                  "fromName": "Cloudflare",
+                  "receivedAt": "2026-12-12T01:30:00.000Z",
+                  "isRead": false,
+                  "action": "forward"
                 }
               ]
             }
           ],
-          "quarantined": [],
-          "forwarded": []
+          "sources": {
+            "11111111-1111-4111-8111-111111111111": {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "subject": "Payment failed",
+              "fromAddress": "billing@cloudflare.com",
+              "fromName": "Cloudflare",
+              "receivedAt": "2026-12-12T01:30:00.000Z",
+              "isRead": false,
+              "action": "forward"
+            }
+          },
+          "config": {
+            "enabled": true,
+            "windowHours": 24,
+            "maxMessages": 50
+          }
         }
         """
-        let decodedDetail = try JSONDecoder().decode(V1DigestDetailDTO.self, from: Data(detailJSON.utf8))
-        XCTAssertEqual(decodedDetail.groups.first?.items.first?.keyInfo.amount, "¥128.00")
+        let decodedGlance = try JSONDecoder().decode(V1GlanceResponse.self, from: Data(glanceJSON.utf8))
+        XCTAssertEqual(decodedGlance.state.status, .ready)
+        XCTAssertEqual(decodedGlance.state.report?.importantItems.first?.urgency, .urgent)
+        XCTAssertEqual(decodedGlance.todos.first?.priority, .high)
+        XCTAssertEqual(decodedGlance.todos.first?.sources.first?.action, .forward)
 
-        let legacyLatestJSON = """
+        let patchTodoJSON = """
         {
-          "pendingCount": 2,
-          "lastDigestAt": "2026-12-09T00:00:00.000Z",
-          "items": []
+          "todo": {
+            "id": "todo-1",
+            "fingerprint": "update-cf-card",
+            "title": "更换 Cloudflare 扣款银行卡",
+            "detail": "避免服务暂停",
+            "priority": "high",
+            "dueAt": "今天 23:59",
+            "status": "done",
+            "sourceMessageIds": ["11111111-1111-4111-8111-111111111111"],
+            "sourceThreadIds": ["thread-1"],
+            "firstSeenAt": "2026-12-12T02:00:05.000Z",
+            "lastSeenAt": "2026-12-12T02:00:05.000Z",
+            "completedAt": "2026-12-12T03:00:00.000Z",
+            "updatedAt": "2026-12-12T03:00:00.000Z",
+            "sources": []
+          },
+          "markedReadCount": 1
         }
         """
-        let decodedLegacyLatest = try JSONDecoder().decode(V1DigestLatestResponse.self, from: Data(legacyLatestJSON.utf8))
-        XCTAssertNil(decodedLegacyLatest.latestDigest)
+        let decodedPatchTodo = try JSONDecoder().decode(V1PatchGlanceTodoResponse.self, from: Data(patchTodoJSON.utf8))
+        XCTAssertEqual(decodedPatchTodo.todo.status, .done)
+        XCTAssertEqual(decodedPatchTodo.markedReadCount, 1)
 
-        let db = try MailDatabase(path: nil)
-        try db.saveDigestDetail(decodedDetail)
-        XCTAssertEqual(try db.fetchCachedDigestDetail(id: decodedDetail.id)?.id, decodedDetail.id)
+        try db.saveGlanceCache(decodedGlance)
+        let cachedGlance = try XCTUnwrap(try db.fetchGlanceCache())
+        XCTAssertEqual(cachedGlance.todos.count, 1)
+        XCTAssertEqual(cachedGlance.state.report?.normalItems.count, 1)
 
-        // 更新列表摘要不应覆盖已缓存的详情 JSON
-        try db.upsertDigestSummaries(decodedList.items)
-        XCTAssertEqual(try db.fetchCachedDigestSummaries().count, 1)
-        XCTAssertEqual(try db.fetchCachedDigestDetail(id: decodedDetail.id)?.groups.count, 1)
+        let inboxDto = makeSummaryDTO(
+            id: "inbox-msg-1",
+            syncSeq: 1,
+            action: .inbox,
+            isRead: false
+        )
+        try db.applySyncBatch(updated: [MessageEntity(from: inboxDto)], deletedIds: [], newSeq: 1)
+        let inboxItems = try db.fetchMessages(view: .inbox)
+        XCTAssertEqual(inboxItems.map(\.id), ["inbox-msg-1"])
+        XCTAssertEqual(try db.fetchLocalCounts().inboxUnread, 1)
 
         try db.resetAllData()
-        XCTAssertTrue(try db.fetchCachedDigestSummaries().isEmpty)
-        XCTAssertNil(try db.fetchCachedDigestDetail(id: decodedDetail.id))
+        XCTAssertNil(try db.fetchGlanceCache())
+        XCTAssertTrue(try db.fetchMessages(view: .inbox).isEmpty)
     }
 
     func testBarkModelsAndBackwardCompatibleServerSettings() throws {
@@ -722,9 +869,11 @@ final class MailBoxTests: XCTestCase {
         """
         let decodedLegacy = try JSONDecoder().decode(ServerSettingsData.self, from: Data(legacyJSON.utf8))
         XCTAssertFalse(decodedLegacy.barkSummaries)
-        XCTAssertFalse(decodedLegacy.barkDigests)
         XCTAssertTrue(decodedLegacy.barkQuiet)
         XCTAssertFalse(decodedLegacy.barkAutoCopyOtp)
+        XCTAssertTrue(decodedLegacy.glanceEnabled)
+        XCTAssertEqual(decodedLegacy.glanceWindowHours, 24)
+        XCTAssertEqual(decodedLegacy.glanceMaxMessages, 50)
 
         let fullSettings = ServerSettingsData(
             senderName: "MailBox",
@@ -738,19 +887,22 @@ final class MailBoxTests: XCTestCase {
             immediateDelivery: .summary,
             retentionDays: 180,
             telegramSummaries: false,
-            telegramDigests: false,
             telegramQuiet: true,
             barkSummaries: true,
-            barkDigests: true,
             barkQuiet: false,
-            barkAutoCopyOtp: true
+            barkAutoCopyOtp: true,
+            glanceEnabled: false,
+            glanceWindowHours: 48,
+            glanceMaxMessages: 80
         )
         let roundTripData = try JSONEncoder().encode(fullSettings)
         let roundTrip = try JSONDecoder().decode(ServerSettingsData.self, from: roundTripData)
         XCTAssertTrue(roundTrip.barkSummaries)
-        XCTAssertTrue(roundTrip.barkDigests)
         XCTAssertFalse(roundTrip.barkQuiet)
         XCTAssertTrue(roundTrip.barkAutoCopyOtp)
+        XCTAssertFalse(roundTrip.glanceEnabled)
+        XCTAssertEqual(roundTrip.glanceWindowHours, 48)
+        XCTAssertEqual(roundTrip.glanceMaxMessages, 80)
 
         let statusJSON = """
         {
@@ -815,7 +967,6 @@ final class MailBoxTests: XCTestCase {
                 path: base.path,
                 escalated: base.escalated,
                 dmarc: base.dmarc,
-                digested: base.digested,
                 hasRaw: base.hasRaw,
                 hasAttachments: base.hasAttachments,
                 isRead: isRead,

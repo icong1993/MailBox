@@ -59,13 +59,7 @@ struct ThreadDetailView: View {
         var initialLoadingBodyIds: Set<String> = []
 
         if let cachedBody = try? database?.cachedBody(id: initialMessage.id) {
-            initialBodies[initialMessage.id] = V1MessageBodyResponse(
-                id: cachedBody.id,
-                text: cachedBody.text,
-                html: cachedBody.html,
-                hasRemoteImages: cachedBody.hasRemoteImages,
-                attachments: cachedBody.attachments
-            )
+            initialBodies[initialMessage.id] = cachedBody.toBodyResponse()
             if cachedBody.allowRemoteImages {
                 initialRemoteAllowed.insert(initialMessage.id)
             }
@@ -437,8 +431,8 @@ struct ThreadDetailView: View {
                     let targetHeight = webHeights[msg.id] ?? 220
 
                     if hasKnownLayout {
-                        if body.hasRemoteImages && !remoteImagesAllowed.contains(msg.id) {
-                            remoteImageBlockedBanner(for: msg)
+                        if body.hasRemoteImages {
+                            remoteImagesBanner(for: msg, body: body)
                         }
 
                         if isWide || colorScheme == .dark {
@@ -490,8 +484,8 @@ struct ThreadDetailView: View {
                         attachmentsSection(for: msg.id, attachments: visibleAttachments)
                     }
                 } else {
-                    if body.hasRemoteImages && !remoteImagesAllowed.contains(msg.id) {
-                        remoteImageBlockedBanner(for: msg)
+                    if body.hasRemoteImages {
+                        remoteImagesBanner(for: msg, body: body)
                     }
 
                     Text(body.text.isEmpty ? msg.previewText : body.text)
@@ -519,17 +513,36 @@ struct ThreadDetailView: View {
         .frame(maxWidth: .infinity, minHeight: 220, alignment: .center)
     }
 
-    private func remoteImageBlockedBanner(for msg: MessageEntity) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "eye.slash.fill")
+    private func remoteImagesBanner(for msg: MessageEntity, body: V1MessageBodyResponse) -> some View {
+        let shown = remoteImagesAllowed.contains(msg.id)
+        let source = body.remoteImagesDecision?.source
+        let messageText: String = {
+            if shown {
+                switch source {
+                case "ai": return "AI 已判定安全并自动加载远程图片"
+                case "rule": return "已按信任规则加载远程图片"
+                default: return "已显示远程图片"
+                }
+            } else {
+                switch source {
+                case "ai": return "AI 识别到可疑跟踪，已阻止加载远程图片"
+                case "rule": return "安全规则已阻止加载远程图片"
+                case "fallback": return "图片决策超时，已降级阻止远程图片"
+                default: return "已阻止加载远程追踪图片"
+                }
+            }
+        }()
+
+        return HStack(spacing: 8) {
+            Image(systemName: shown ? "photo" : "eye.slash.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(MailTheme.secondaryInk)
-            Text("已阻止加载远程追踪图片")
+                .foregroundStyle(shown ? MailTheme.accent : MailTheme.secondaryInk)
+            Text(messageText)
                 .font(.system(size: 12.5))
                 .foregroundStyle(MailTheme.secondaryInk)
             Spacer()
-            Button("载入图片") {
-                Task { await loadBody(for: msg, allowRemoteImages: true) }
+            Button(shown ? "隐藏图片" : "载入图片") {
+                Task { await loadBody(for: msg, remoteImages: shown ? .block : .show) }
             }
             .font(.system(size: 12.5, weight: .semibold))
             .foregroundStyle(MailTheme.accent)
@@ -754,13 +767,7 @@ struct ThreadDetailView: View {
     private func hydrateLocalBodyIfAvailable(for msg: MessageEntity) {
         if bodyMap[msg.id] != nil { return }
         if let cached = try? app.database.cachedBody(id: msg.id) {
-            bodyMap[msg.id] = V1MessageBodyResponse(
-                id: cached.id,
-                text: cached.text,
-                html: cached.html,
-                hasRemoteImages: cached.hasRemoteImages,
-                attachments: cached.attachments
-            )
+            bodyMap[msg.id] = cached.toBodyResponse()
             if cached.allowRemoteImages {
                 remoteImagesAllowed.insert(msg.id)
             }
@@ -816,20 +823,34 @@ struct ThreadDetailView: View {
     private func loadBodyIfNeeded(for msg: MessageEntity) async {
         hydrateLocalBodyIfAvailable(for: msg)
         if bodyMap[msg.id] != nil { return }
-        await loadBody(for: msg, allowRemoteImages: false)
+        await loadBody(for: msg, remoteImages: .auto)
     }
 
-    private func loadBody(for msg: MessageEntity, allowRemoteImages: Bool) async {
+    private func loadBody(for msg: MessageEntity, remoteImages: RemoteImagesMode) async {
         failedBodyIds.remove(msg.id)
         loadingBodyIds.insert(msg.id)
         defer { loadingBodyIds.remove(msg.id) }
         do {
-            let body = try await app.session.client.fetchMessageBody(id: msg.id, allowRemoteImages: allowRemoteImages)
+            let body = try await app.session.client.fetchMessageBody(id: msg.id, remoteImages: remoteImages)
             bodyMap[msg.id] = body
-            if allowRemoteImages {
+            if body.remoteImagesShown {
                 remoteImagesAllowed.insert(msg.id)
+            } else {
+                remoteImagesAllowed.remove(msg.id)
             }
-            try? app.database.saveBodyCache(BodyCacheEntity(from: body, allowRemoteImages: allowRemoteImages))
+            if remoteImages != .auto {
+                measuredWebIds.remove(msg.id)
+                cachedMetricIds.remove(msg.id)
+                if let cachedMetrics = ThreadRenderCache.shared.metrics(
+                    messageId: msg.id,
+                    fitToWidth: !rawScaleHTMLIds.contains(msg.id),
+                    allowRemoteImages: body.remoteImagesShown
+                ) {
+                    webHeights[msg.id] = cachedMetrics.height
+                    cachedMetricIds.insert(msg.id)
+                }
+            }
+            try? app.database.saveBodyCache(BodyCacheEntity(from: body))
         } catch {
             if bodyMap[msg.id] == nil {
                 failedBodyIds.insert(msg.id)

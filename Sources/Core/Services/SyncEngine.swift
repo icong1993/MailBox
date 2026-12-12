@@ -35,6 +35,7 @@ final class SyncEngine {
     private(set) var keyInfoUnreadCount: Int = 0
     private(set) var starredCount: Int = 0
     private(set) var draftsCount: Int = 0
+    private(set) var openGlanceTodosCount: Int = 0
     private(set) var threadCounts: [String: Int] = [:]
     /// 数据版本号：数据库写入后自增，触发列表轻量重查
     private(set) var dataRevision: Int = 0
@@ -65,9 +66,15 @@ final class SyncEngine {
         }
         keyInfoUnreadCount = (try? database.fetchKeyInfoUnreadCount()) ?? 0
         starredCount = (try? database.fetchStarredCount()) ?? 0
+        openGlanceTodosCount = (try? database.fetchGlanceCache()?.todos.filter { $0.status == .open }.count) ?? 0
         pendingMutationsCount = (try? database.pendingMutationsCount()) ?? 0
         threadCounts = (try? database.threadCountsMap()) ?? [:]
         dataRevision += 1
+    }
+
+    func updateCachedGlance(_ response: V1GlanceResponse) {
+        try? database.saveGlanceCache(response)
+        reloadLocalMetrics()
     }
 
     @discardableResult
@@ -212,6 +219,9 @@ final class SyncEngine {
             }
             if let drafts = try? await session.client.listDrafts() {
                 draftsCount = drafts.count
+            }
+            if let glance = try? await session.client.fetchGlance() {
+                try? database.saveGlanceCache(glance)
             }
             reloadLocalMetrics()
         } catch let err as MailAPIError where err.isSessionEnded {

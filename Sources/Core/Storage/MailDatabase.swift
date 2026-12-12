@@ -139,6 +139,20 @@ final class MailDatabase: @unchecked Sendable {
             }
             try db.create(index: "idx_digests_cache_created", on: "digests_cache", columns: ["createdAt", "id"])
         }
+
+        migrator.registerMigration("v4_inbox_and_glance") { db in
+            try db.execute(sql: "UPDATE messages SET action = 'inbox' WHERE action = 'digest'")
+            try db.execute(sql: "DROP TABLE IF EXISTS digests_cache")
+            try db.create(table: "glance_cache") { t in
+                t.primaryKey("id", .text)
+                t.column("payloadJson", .text).notNull()
+                t.column("updatedAt", .text).notNull()
+            }
+            try db.alter(table: "body_cache") { t in
+                t.add(column: "remoteImagesDecision", .text)
+                t.add(column: "remoteImagesDecisionSource", .text)
+            }
+        }
         return migrator
     }
 
@@ -258,7 +272,7 @@ final class MailDatabase: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM body_cache")
             try db.execute(sql: "DELETE FROM messages_fts")
             try db.execute(sql: "DELETE FROM pending_mutations")
-            try db.execute(sql: "DELETE FROM digests_cache")
+            try db.execute(sql: "DELETE FROM glance_cache")
             try db.execute(sql: "DELETE FROM sync_meta")
         }
     }
@@ -373,80 +387,39 @@ final class MailDatabase: @unchecked Sendable {
         )
     }
 
-    // MARK: - Digests Cache
+    // MARK: - AI Glance Cache
 
-    func upsertDigestSummaries(_ items: [V1DigestSummaryDTO]) throws {
-        guard !items.isEmpty else { return }
-        let encoder = JSONEncoder()
-        try dbQueue.write { db in
-            for item in items {
-                let data = try encoder.encode(item)
-                guard let json = String(data: data, encoding: .utf8) else { continue }
-                try db.execute(
-                    sql: """
-                    INSERT INTO digests_cache (id, digestDate, createdAt, summaryJson, detailJson)
-                    VALUES (?, ?, ?, ?, NULL)
-                    ON CONFLICT(id) DO UPDATE SET
-                        digestDate = excluded.digestDate,
-                        createdAt = excluded.createdAt,
-                        summaryJson = excluded.summaryJson
-                    """,
-                    arguments: [item.id, item.digestDate, item.createdAt, json]
-                )
-            }
-        }
-    }
+    private static let glanceCacheKey = "latest"
 
-    func saveDigestDetail(_ detail: V1DigestDetailDTO) throws {
-        let encoder = JSONEncoder()
-        let summaryData = try encoder.encode(detail.summaryDTO)
-        let detailData = try encoder.encode(detail)
-        guard let summaryJson = String(data: summaryData, encoding: .utf8),
-              let detailJson = String(data: detailData, encoding: .utf8) else {
-            return
-        }
+    func saveGlanceCache(_ response: V1GlanceResponse, now: Date = Date()) throws {
+        let data = try JSONEncoder().encode(response)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        let updatedAt = DateFormatting.toISO8601(now)
         try dbQueue.write { db in
             try db.execute(
                 sql: """
-                INSERT INTO digests_cache (id, digestDate, createdAt, summaryJson, detailJson)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO glance_cache (id, payloadJson, updatedAt)
+                VALUES (?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
-                    digestDate = excluded.digestDate,
-                    createdAt = excluded.createdAt,
-                    summaryJson = excluded.summaryJson,
-                    detailJson = excluded.detailJson
+                    payloadJson = excluded.payloadJson,
+                    updatedAt = excluded.updatedAt
                 """,
-                arguments: [detail.id, detail.digestDate, detail.createdAt, summaryJson, detailJson]
+                arguments: [Self.glanceCacheKey, json, updatedAt]
             )
         }
     }
 
-    func fetchCachedDigestSummaries(limit: Int = 50) throws -> [V1DigestSummaryDTO] {
-        try dbQueue.read { db in
-            let rows = try String.fetchAll(
-                db,
-                sql: "SELECT summaryJson FROM digests_cache ORDER BY createdAt DESC, id DESC LIMIT ?",
-                arguments: [limit]
-            )
-            let decoder = JSONDecoder()
-            return rows.compactMap { raw in
-                guard let data = raw.data(using: .utf8) else { return nil }
-                return try? decoder.decode(V1DigestSummaryDTO.self, from: data)
-            }
-        }
-    }
-
-    func fetchCachedDigestDetail(id: String) throws -> V1DigestDetailDTO? {
+    func fetchGlanceCache() throws -> V1GlanceResponse? {
         try dbQueue.read { db in
             guard let raw = try String.fetchOne(
                 db,
-                sql: "SELECT detailJson FROM digests_cache WHERE id = ?",
-                arguments: [id]
+                sql: "SELECT payloadJson FROM glance_cache WHERE id = ?",
+                arguments: [Self.glanceCacheKey]
             ),
             let data = raw.data(using: .utf8) else {
                 return nil
             }
-            return try? JSONDecoder().decode(V1DigestDetailDTO.self, from: data)
+            return try? JSONDecoder().decode(V1GlanceResponse.self, from: data)
         }
     }
 
@@ -498,9 +471,9 @@ final class MailDatabase: @unchecked Sendable {
                 clauses.append("archivedAt IS NULL")
                 clauses.append("(snoozedUntil IS NULL OR snoozedUntil <= ?)")
                 arguments += [nowIso]
-            case .digest:
+            case .inbox:
                 clauses.append("direction = 'inbound'")
-                clauses.append("action = 'digest'")
+                clauses.append("action = 'inbox'")
                 clauses.append("archivedAt IS NULL")
                 clauses.append("(snoozedUntil IS NULL OR snoozedUntil <= ?)")
                 arguments += [nowIso]
@@ -601,7 +574,7 @@ final class MailDatabase: @unchecked Sendable {
             let row = try Row.fetchOne(db, sql: """
                 SELECT
                   COALESCE(SUM(CASE WHEN direction = 'inbound' AND action = 'forward' AND archivedAt IS NULL AND (snoozedUntil IS NULL OR snoozedUntil <= ?) AND isRead = 0 THEN 1 ELSE 0 END), 0) AS focusUnread,
-                  COALESCE(SUM(CASE WHEN direction = 'inbound' AND action = 'digest' AND digested = 0 AND archivedAt IS NULL AND (snoozedUntil IS NULL OR snoozedUntil <= ?) THEN 1 ELSE 0 END), 0) AS digestPending,
+                  COALESCE(SUM(CASE WHEN direction = 'inbound' AND action = 'inbox' AND archivedAt IS NULL AND (snoozedUntil IS NULL OR snoozedUntil <= ?) AND isRead = 0 THEN 1 ELSE 0 END), 0) AS inboxUnread,
                   COALESCE(SUM(CASE WHEN direction = 'inbound' AND action = 'quarantine' AND archivedAt IS NULL AND isRead = 0 THEN 1 ELSE 0 END), 0) AS quarantineUnread,
                   COALESCE(SUM(CASE WHEN archivedAt IS NULL AND snoozedUntil IS NOT NULL AND snoozedUntil > ? THEN 1 ELSE 0 END), 0) AS snoozedCount,
                   COALESCE(SUM(CASE WHEN direction = 'inbound' AND archivedAt IS NULL AND (snoozedUntil IS NULL OR snoozedUntil <= ?) AND isRead = 0 THEN 1 ELSE 0 END), 0) AS totalUnread
@@ -610,7 +583,7 @@ final class MailDatabase: @unchecked Sendable {
 
             return MailboxCounts(
                 focusUnread: row?["focusUnread"] ?? 0,
-                digestPending: row?["digestPending"] ?? 0,
+                inboxUnread: row?["inboxUnread"] ?? 0,
                 quarantineUnread: row?["quarantineUnread"] ?? 0,
                 snoozedCount: row?["snoozedCount"] ?? 0,
                 totalUnread: row?["totalUnread"] ?? 0

@@ -18,15 +18,29 @@ enum SenderMatchType: String, Codable, CaseIterable, Identifiable, Sendable {
 
 enum SenderRuleAction: String, Codable, CaseIterable, Identifiable, Sendable {
     case trust
-    case digest
+    case inbox
     case quarantine
 
     var id: String { rawValue }
 
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if raw == "digest" {
+            self = .inbox
+            return
+        }
+        guard let parsed = SenderRuleAction(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid SenderRuleAction: \(raw)")
+            )
+        }
+        self = parsed
+    }
+
     var displayName: String {
         switch self {
         case .trust: return "信任直达"
-        case .digest: return "归入早报"
+        case .inbox: return "普通收件"
         case .quarantine: return "静默隔离"
         }
     }
@@ -319,13 +333,13 @@ enum ImmediateDeliveryMode: String, Codable, CaseIterable, Identifiable, Sendabl
     var subtitle: String {
         switch self {
         case .summary:
-            return "焦点邮件发送摘要卡片并附带原邮件 .eml 附件，每日早报正常发送邮件。"
+            return "焦点邮件发送摘要卡片并附带原邮件 .eml 附件，普通收件正常转发。"
         case .both:
-            return "焦点邮件发送摘要卡片并另行原样转发，每日早报正常发送邮件。"
+            return "焦点邮件发送摘要卡片并另行原样转发，普通收件正常转发。"
         case .forward:
-            return "焦点邮件直接原样转发至目标邮箱，每日早报正常发送邮件。"
+            return "焦点邮件直接原样转发至目标邮箱，普通收件正常转发。"
         case .notifyOnly:
-            return "正常焦点邮件与每日早报仅存入客户端并推送 Bark / Telegram，不再向目标邮箱发邮件（解析、AI 或入库异常仍兜底转发原邮件）。"
+            return "焦点邮件与普通收件仅存入客户端并推送 Bark / Telegram（不占邮件转发额度），解析或 AI 异常仍兜底转发原邮件。"
         }
     }
 }
@@ -342,12 +356,13 @@ struct ServerSettingsData: Codable, Hashable, Sendable {
     var immediateDelivery: ImmediateDeliveryMode
     var retentionDays: Int
     var telegramSummaries: Bool
-    var telegramDigests: Bool
     var telegramQuiet: Bool
     var barkSummaries: Bool
-    var barkDigests: Bool
     var barkQuiet: Bool
     var barkAutoCopyOtp: Bool
+    var glanceEnabled: Bool
+    var glanceWindowHours: Int
+    var glanceMaxMessages: Int
 
     enum CodingKeys: String, CodingKey {
         case senderName
@@ -361,12 +376,13 @@ struct ServerSettingsData: Codable, Hashable, Sendable {
         case immediateDelivery
         case retentionDays
         case telegramSummaries
-        case telegramDigests
         case telegramQuiet
         case barkSummaries
-        case barkDigests
         case barkQuiet
         case barkAutoCopyOtp
+        case glanceEnabled
+        case glanceWindowHours
+        case glanceMaxMessages
     }
 
     init(
@@ -381,12 +397,13 @@ struct ServerSettingsData: Codable, Hashable, Sendable {
         immediateDelivery: ImmediateDeliveryMode,
         retentionDays: Int,
         telegramSummaries: Bool,
-        telegramDigests: Bool,
         telegramQuiet: Bool,
         barkSummaries: Bool = false,
-        barkDigests: Bool = false,
         barkQuiet: Bool = true,
-        barkAutoCopyOtp: Bool = false
+        barkAutoCopyOtp: Bool = false,
+        glanceEnabled: Bool = true,
+        glanceWindowHours: Int = 24,
+        glanceMaxMessages: Int = 50
     ) {
         self.senderName = senderName
         self.classifierMode = classifierMode
@@ -399,12 +416,13 @@ struct ServerSettingsData: Codable, Hashable, Sendable {
         self.immediateDelivery = immediateDelivery
         self.retentionDays = retentionDays
         self.telegramSummaries = telegramSummaries
-        self.telegramDigests = telegramDigests
         self.telegramQuiet = telegramQuiet
         self.barkSummaries = barkSummaries
-        self.barkDigests = barkDigests
         self.barkQuiet = barkQuiet
         self.barkAutoCopyOtp = barkAutoCopyOtp
+        self.glanceEnabled = glanceEnabled
+        self.glanceWindowHours = glanceWindowHours
+        self.glanceMaxMessages = glanceMaxMessages
     }
 
     init(from decoder: Decoder) throws {
@@ -419,13 +437,14 @@ struct ServerSettingsData: Codable, Hashable, Sendable {
         self.aiGatewayCollectLog = try c.decode(Bool.self, forKey: .aiGatewayCollectLog)
         self.immediateDelivery = try c.decode(ImmediateDeliveryMode.self, forKey: .immediateDelivery)
         self.retentionDays = try c.decode(Int.self, forKey: .retentionDays)
-        self.telegramSummaries = try c.decode(Bool.self, forKey: .telegramSummaries)
-        self.telegramDigests = try c.decode(Bool.self, forKey: .telegramDigests)
-        self.telegramQuiet = try c.decode(Bool.self, forKey: .telegramQuiet)
+        self.telegramSummaries = try c.decodeIfPresent(Bool.self, forKey: .telegramSummaries) ?? false
+        self.telegramQuiet = try c.decodeIfPresent(Bool.self, forKey: .telegramQuiet) ?? true
         self.barkSummaries = try c.decodeIfPresent(Bool.self, forKey: .barkSummaries) ?? false
-        self.barkDigests = try c.decodeIfPresent(Bool.self, forKey: .barkDigests) ?? false
         self.barkQuiet = try c.decodeIfPresent(Bool.self, forKey: .barkQuiet) ?? true
         self.barkAutoCopyOtp = try c.decodeIfPresent(Bool.self, forKey: .barkAutoCopyOtp) ?? false
+        self.glanceEnabled = try c.decodeIfPresent(Bool.self, forKey: .glanceEnabled) ?? true
+        self.glanceWindowHours = try c.decodeIfPresent(Int.self, forKey: .glanceWindowHours) ?? 24
+        self.glanceMaxMessages = try c.decodeIfPresent(Int.self, forKey: .glanceMaxMessages) ?? 50
     }
 
     func normalized() -> ServerSettingsData {
@@ -442,12 +461,13 @@ struct ServerSettingsData: Codable, Hashable, Sendable {
             immediateDelivery: immediateDelivery,
             retentionDays: retentionDays,
             telegramSummaries: telegramSummaries,
-            telegramDigests: telegramDigests,
             telegramQuiet: telegramQuiet,
             barkSummaries: barkSummaries,
-            barkDigests: barkDigests,
             barkQuiet: barkQuiet,
-            barkAutoCopyOtp: barkAutoCopyOtp
+            barkAutoCopyOtp: barkAutoCopyOtp,
+            glanceEnabled: glanceEnabled,
+            glanceWindowHours: glanceWindowHours,
+            glanceMaxMessages: glanceMaxMessages
         )
     }
 
@@ -477,6 +497,12 @@ struct ServerSettingsData: Codable, Hashable, Sendable {
         }
         if !(1...3650).contains(retentionDays) {
             errors.append("数据库摘要保留天数需在 1–3650 天之间")
+        }
+        if !(1...168).contains(glanceWindowHours) {
+            errors.append("AI 速览回溯窗口需在 1–168 小时之间")
+        }
+        if !(5...100).contains(glanceMaxMessages) {
+            errors.append("AI 速览单次分析上限需在 5–100 封之间")
         }
         return errors
     }

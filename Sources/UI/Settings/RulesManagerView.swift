@@ -28,7 +28,7 @@ struct RulesManagerView: View {
     }
 
     private var newRuleCandidate: SenderRule {
-        let safeAction: SenderRuleAction = (newMatch == .subject && newAction == .trust) ? .digest : newAction
+        let safeAction: SenderRuleAction = (newMatch == .subject && newAction == .trust) ? .inbox : newAction
         return SenderRule(
             id: "preview001",
             enabled: true,
@@ -172,7 +172,7 @@ struct RulesManagerView: View {
                 } header: {
                     Text("复核与转发偏好")
                 } footer: {
-                    Text("已被高把握判定为垃圾或钓鱼的邮件不受转发偏好影响；低于拦截把握度的疑似垃圾将转入每日早报。")
+                    Text("已被高把握判定为垃圾或钓鱼的邮件不受转发偏好影响；低于拦截把握度的疑似垃圾将转入普通收件。")
                 }
 
                 Section {
@@ -324,7 +324,7 @@ struct RulesManagerView: View {
                 }
                 .onChange(of: newMatch) { _, match in
                     if match == .subject && newAction == .trust {
-                        newAction = .digest
+                        newAction = .inbox
                     }
                 }
 
@@ -399,14 +399,14 @@ struct RulesManagerView: View {
     private func color(for action: SenderRuleAction) -> Color {
         switch action {
         case .trust: return MailTheme.successGreen
-        case .digest: return MailTheme.digestPurple
+        case .inbox: return MailTheme.digestPurple
         case .quarantine: return MailTheme.dangerRed
         }
     }
 
     private func appendRule() {
         guard var current = draftRules else { return }
-        let safeAction: SenderRuleAction = (newMatch == .subject && newAction == .trust) ? .digest : newAction
+        let safeAction: SenderRuleAction = (newMatch == .subject && newAction == .trust) ? .inbox : newAction
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12)
         let rule = SenderRule(
             id: String(id),

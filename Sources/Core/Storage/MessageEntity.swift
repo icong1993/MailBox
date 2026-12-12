@@ -27,7 +27,6 @@ struct MessageEntity: Codable, FetchableRecord, PersistableRecord, Identifiable,
     var path: String
     var escalated: Bool
     var dmarc: String
-    var digested: Bool
     var hasRaw: Bool
     var hasAttachments: Bool
     var isRead: Bool
@@ -59,7 +58,6 @@ struct MessageEntity: Codable, FetchableRecord, PersistableRecord, Identifiable,
         self.path = dto.path
         self.escalated = dto.escalated
         self.dmarc = dto.dmarc.rawValue
-        self.digested = dto.digested
         self.hasRaw = dto.hasRaw
         self.hasAttachments = dto.hasAttachments
         self.isRead = dto.isRead
@@ -92,7 +90,6 @@ struct MessageEntity: Codable, FetchableRecord, PersistableRecord, Identifiable,
         self.path = dto.path
         self.escalated = dto.escalated
         self.dmarc = dto.dmarc.rawValue
-        self.digested = dto.digested
         self.hasRaw = dto.hasRaw
         self.hasAttachments = dto.hasAttachments
         self.isRead = dto.isRead
@@ -103,7 +100,10 @@ struct MessageEntity: Codable, FetchableRecord, PersistableRecord, Identifiable,
 
     var mailCategory: MailCategory? { category.flatMap(MailCategory.init(rawValue:)) }
     var mailImportance: MailImportance? { importance.flatMap(MailImportance.init(rawValue:)) }
-    var storedAction: StoredAction { StoredAction(rawValue: action) ?? .forward }
+    var storedAction: StoredAction {
+        if action == "digest" { return .inbox }
+        return StoredAction(rawValue: action) ?? .forward
+    }
     var messageDirection: MessageDirection { MessageDirection(rawValue: direction) ?? .inbound }
     var dmarcStatus: AuthStatus { AuthStatus(rawValue: dmarc) ?? .unknown }
 

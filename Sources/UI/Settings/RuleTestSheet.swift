@@ -380,7 +380,7 @@ struct RuleTestSheet: View {
     private func color(for action: MailAction) -> Color {
         switch action {
         case .forward: return MailTheme.successGreen
-        case .digest: return MailTheme.digestPurple
+        case .inbox: return MailTheme.digestPurple
         case .quarantine: return MailTheme.dangerRed
         }
     }
@@ -388,7 +388,7 @@ struct RuleTestSheet: View {
     private func color(for action: StoredAction) -> Color {
         switch action {
         case .forward, .sent: return MailTheme.successGreen
-        case .digest: return MailTheme.digestPurple
+        case .inbox: return MailTheme.digestPurple
         case .quarantine: return MailTheme.dangerRed
         }
     }

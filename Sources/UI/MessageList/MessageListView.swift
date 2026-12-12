@@ -24,7 +24,7 @@ struct MessageListView: View {
         switch destination {
         case .view(let kind): return kind
         case .keyInfoOnly, .origin: return .all
-        case .drafts, .digestQueue, .digestHistory: return .all
+        case .drafts, .glance: return .all
         }
     }
 
@@ -44,8 +44,7 @@ struct MessageListView: View {
         case .keyInfoOnly: return "验证码与待办"
         case .origin(let origin): return origin.displayName
         case .drafts: return "草稿箱"
-        case .digestQueue: return "待发早报"
-        case .digestHistory: return "每日早报"
+        case .glance: return "AI 速览"
         }
     }
 

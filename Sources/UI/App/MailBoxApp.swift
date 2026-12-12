@@ -13,7 +13,6 @@ final class AppContainer {
     var activeCompose: ComposeModel? = nil
     var minimizedDraft: ComposeModel? = nil
     var pendingDeepLinkMessageId: String? = nil
-    var pendingDeepLinkDigestId: String? = nil
     var pendingDeepLinkDestination: MailboxDestination? = nil
     var isSettingsPresented: Bool = false
 
@@ -179,10 +178,8 @@ final class AppContainer {
         switch deepLink {
         case .home:
             showToast("已打开 MailBox")
-        case .digestList:
-            pendingDeepLinkDestination = .digestHistory
-        case .digest(let id):
-            pendingDeepLinkDigestId = id
+        case .glance:
+            pendingDeepLinkDestination = .glance
         case .message(let id):
             pendingDeepLinkMessageId = id
         }

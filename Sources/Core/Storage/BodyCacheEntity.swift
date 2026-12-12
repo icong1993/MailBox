@@ -11,6 +11,8 @@ struct BodyCacheEntity: Codable, FetchableRecord, PersistableRecord, Sendable {
     var attachmentsJson: String
     var fetchedAt: String
     var allowRemoteImages: Bool
+    var remoteImagesDecision: String?
+    var remoteImagesDecisionSource: String?
 
     var attachments: [V1AttachmentMetaDTO] {
         guard let data = attachmentsJson.data(using: .utf8),
@@ -20,7 +22,7 @@ struct BodyCacheEntity: Codable, FetchableRecord, PersistableRecord, Sendable {
         return decoded
     }
 
-    init(from dto: V1MessageBodyResponse, allowRemoteImages: Bool, now: Date = Date()) {
+    init(from dto: V1MessageBodyResponse, now: Date = Date()) {
         self.id = dto.id
         self.text = dto.text
         self.html = dto.html
@@ -28,6 +30,37 @@ struct BodyCacheEntity: Codable, FetchableRecord, PersistableRecord, Sendable {
         let encoded = (try? JSONEncoder().encode(dto.attachments)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         self.attachmentsJson = encoded
         self.fetchedAt = DateFormatting.toISO8601(now)
-        self.allowRemoteImages = allowRemoteImages
+        self.allowRemoteImages = dto.remoteImagesShown
+        self.remoteImagesDecision = dto.remoteImagesDecision?.decision
+        self.remoteImagesDecisionSource = dto.remoteImagesDecision?.source
+    }
+
+    func toBodyResponse() -> V1MessageBodyResponse {
+        let decisionDTO: RemoteImagesDecisionDTO? = {
+            if let remoteImagesDecision, let remoteImagesDecisionSource {
+                return RemoteImagesDecisionDTO(
+                    decision: remoteImagesDecision,
+                    source: remoteImagesDecisionSource,
+                    confidence: nil
+                )
+            }
+            if hasRemoteImages {
+                return RemoteImagesDecisionDTO(
+                    decision: allowRemoteImages ? "show" : "block",
+                    source: "default",
+                    confidence: nil
+                )
+            }
+            return nil
+        }()
+        return V1MessageBodyResponse(
+            id: id,
+            text: text,
+            html: html,
+            hasRemoteImages: hasRemoteImages,
+            remoteImagesShown: allowRemoteImages,
+            remoteImagesDecision: decisionDTO,
+            attachments: attachments
+        )
     }
 }

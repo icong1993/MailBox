@@ -2,8 +2,7 @@ import Foundation
 
 enum MailBoxDeepLink: Equatable, Sendable {
     case home
-    case digestList
-    case digest(id: String)
+    case glance
     case message(id: String)
 
     static func parse(_ url: URL) -> MailBoxDeepLink? {
@@ -18,14 +17,18 @@ enum MailBoxDeepLink: Equatable, Sendable {
             .first(where: { $0.name == "id" })?
             .value
 
+        if host == "glance" {
+            return .glance
+        }
+
         if host == "digest" || host == "digests" {
             if let first = pathComponents.first {
-                return isValidId(first) ? .digest(id: first) : nil
+                return isValidId(first) ? .glance : nil
             }
             if let queryId {
-                return isValidId(queryId) ? .digest(id: queryId) : nil
+                return isValidId(queryId) ? .glance : nil
             }
-            return .digestList
+            return .glance
         }
 
         if host == "message" || host == "messages" {
@@ -40,14 +43,17 @@ enum MailBoxDeepLink: Equatable, Sendable {
 
         if host.isEmpty {
             if let first = pathComponents.first?.lowercased() {
+                if first == "glance" {
+                    return .glance
+                }
                 if first == "digest" || first == "digests" {
                     if pathComponents.count >= 2 {
-                        return isValidId(pathComponents[1]) ? .digest(id: pathComponents[1]) : nil
+                        return isValidId(pathComponents[1]) ? .glance : nil
                     }
                     if let queryId {
-                        return isValidId(queryId) ? .digest(id: queryId) : nil
+                        return isValidId(queryId) ? .glance : nil
                     }
-                    return .digestList
+                    return .glance
                 }
                 if first == "message" || first == "messages" {
                     if pathComponents.count >= 2, isValidId(pathComponents[1]) {

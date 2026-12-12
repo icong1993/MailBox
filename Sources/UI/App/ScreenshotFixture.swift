@@ -62,7 +62,6 @@ enum ScreenshotFixture {
                 path: "ai",
                 escalated: false,
                 dmarc: .pass,
-                digested: false,
                 hasRaw: true,
                 hasAttachments: false,
                 isRead: false,
@@ -96,7 +95,6 @@ enum ScreenshotFixture {
                 path: "ai",
                 escalated: false,
                 dmarc: .pass,
-                digested: false,
                 hasRaw: true,
                 hasAttachments: true,
                 isRead: true,
@@ -130,7 +128,6 @@ enum ScreenshotFixture {
                 path: "ai",
                 escalated: false,
                 dmarc: .pass,
-                digested: false,
                 hasRaw: true,
                 hasAttachments: false,
                 isRead: false,
@@ -164,7 +161,6 @@ enum ScreenshotFixture {
                 path: "rule",
                 escalated: false,
                 dmarc: .pass,
-                digested: false,
                 hasRaw: false,
                 hasAttachments: false,
                 isRead: true,
@@ -173,13 +169,13 @@ enum ScreenshotFixture {
                 snoozedUntil: nil
             ),
             V1MessageSummaryDTO(
-                id: "demo-msg-digest",
+                id: "demo-msg-inbox",
                 syncSeq: 105,
-                threadId: "demo-thread-digest",
+                threadId: "demo-thread-inbox",
                 direction: .inbound,
                 receivedAt: ts5,
                 updatedAt: ts5,
-                fromAddress: "weekly@swiftdigest.example.com",
+                fromAddress: "weekly@swiftbrief.example.com",
                 fromName: "Swift Weekly Brief",
                 toAddress: "mail@example.com",
                 subject: "Issue #412: Swift Concurrency & SQLite WAL Best Practices",
@@ -189,11 +185,10 @@ enum ScreenshotFixture {
                 category: .newsletter,
                 importance: .low,
                 confidence: 0.91,
-                action: .digest,
+                action: .inbox,
                 path: "ai",
                 escalated: false,
                 dmarc: .pass,
-                digested: false,
                 hasRaw: false,
                 hasAttachments: false,
                 isRead: false,
@@ -244,7 +239,7 @@ enum ScreenshotFixture {
                 ),
             ]
         )
-        try? database.saveBodyCache(BodyCacheEntity(from: demoBody, allowRemoteImages: false, now: now))
+        try? database.saveBodyCache(BodyCacheEntity(from: demoBody, now: now))
 
         return featured
     }
