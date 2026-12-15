@@ -130,7 +130,7 @@ final class SyncEngine {
             throw err
         } catch {
             glanceError = error.localizedDescription
-            throw err
+            throw error
         }
     }
 
