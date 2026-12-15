@@ -209,7 +209,9 @@ struct GlanceHeroCard: View {
                 bg: MailTheme.aiSoftBg
             )
         }
-        if let sourceCount = glance?.state.sourceCount, sourceCount > 0 {
+        if let sourceCount = glance?.state.sourceCount,
+           sourceCount > 0,
+           !(importantCount > 0 && openTodosCount > 0) {
             pill(
                 text: "近期未读 · \(sourceCount)",
                 fg: MailTheme.secondaryInk,

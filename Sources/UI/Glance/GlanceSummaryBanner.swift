@@ -9,8 +9,6 @@ enum GlanceSectionAnchor: String, Hashable {
 
 struct GlanceSummaryBanner: View {
     let state: V1GlanceStateDTO
-    let openTodosCount: Int
-    let showTodosJump: Bool
     let onJump: (GlanceSectionAnchor) -> Void
 
     var body: some View {
@@ -34,7 +32,7 @@ struct GlanceSummaryBanner: View {
                     }
                 }
 
-                if counts.hasAnyPill || (showTodosJump && openTodosCount > 0) {
+                if counts.hasAnyPill {
                     WrapHStackLayout(horizontalSpacing: 7, verticalSpacing: 7) {
                         if counts.important > 0 {
                             jumpPill(
@@ -68,18 +66,8 @@ struct GlanceSummaryBanner: View {
                                 onJump(.low)
                             }
                         }
-
-                        if showTodosJump && openTodosCount > 0 {
-                            jumpPill(
-                                title: "待办 · \(openTodosCount)",
-                                fg: MailTheme.digestPurple,
-                                bg: MailTheme.surface,
-                                border: MailTheme.digestPurple.opacity(0.32)
-                            ) {
-                                onJump(.todos)
-                            }
-                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(14)

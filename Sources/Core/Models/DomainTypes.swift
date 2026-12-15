@@ -191,6 +191,43 @@ struct KeyInfo: Codable, Hashable, Sendable {
     var isEmpty: Bool {
         verificationCode == nil && amount == nil && deadline == nil && trackingNumber == nil
     }
+
+    nonisolated static func amountSymbolName(for amount: String) -> String {
+        let trimmed = amount.trimmingCharacters(in: .whitespacesAndNewlines)
+        let upper = trimmed.uppercased()
+
+        if trimmed.contains("¥")
+            || trimmed.contains("￥")
+            || trimmed.contains("元")
+            || trimmed.contains("円")
+            || upper.contains("CNY")
+            || upper.contains("RMB")
+            || upper.contains("JPY") {
+            return "yensign.circle"
+        }
+
+        if trimmed.contains("$")
+            || upper.contains("USD")
+            || upper.contains("HKD")
+            || upper.contains("CAD")
+            || upper.contains("AUD")
+            || upper.contains("SGD")
+            || upper.contains("TWD")
+            || upper.contains("NZD")
+            || upper.contains("MOP") {
+            return "dollarsign.circle"
+        }
+
+        if trimmed.contains("€") || upper.contains("EUR") {
+            return "eurosign.circle"
+        }
+
+        if trimmed.contains("£") || upper.contains("GBP") {
+            return "sterlingsign.circle"
+        }
+
+        return "banknote"
+    }
 }
 
 struct ClassifierStep: Codable, Hashable, Sendable {

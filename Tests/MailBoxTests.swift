@@ -1410,4 +1410,22 @@ final class MailBoxTests: XCTestCase {
             .mailboxes
         )
     }
+
+    func testKeyInfoAmountSymbolMapping() {
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "HKD 2,000.00"), "dollarsign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "$19.99"), "dollarsign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "USD 100"), "dollarsign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "NT$ 500"), "dollarsign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "¥128.00"), "yensign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "￥99.00"), "yensign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "CNY 50"), "yensign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "RMB 120"), "yensign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "JPY 3000"), "yensign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "€45.00"), "eurosign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "EUR 25"), "eurosign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "£12.50"), "sterlingsign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "GBP 10"), "sterlingsign.circle")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "CHF 100"), "banknote")
+        XCTAssertEqual(KeyInfo.amountSymbolName(for: "100 积分"), "banknote")
+    }
 }

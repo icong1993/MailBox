@@ -87,6 +87,7 @@ struct GlanceReportSections: View {
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(MailTheme.ink)
                                 .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "arrow.up.right")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(MailTheme.accent)
@@ -240,6 +241,7 @@ struct GlanceReportSections: View {
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(MailTheme.ink)
                                 .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "arrow.up.right")
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(MailTheme.accent)
@@ -458,6 +460,7 @@ struct GlanceReportSections: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func countBadge(_ text: String, fg: Color, bg: Color) -> some View {

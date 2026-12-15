@@ -8,6 +8,7 @@ struct RootView: View {
     @State private var selectedMessage: MessageEntity? = nil
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var compactPath: NavigationPath
+    @State private var glancePushedFromList: Bool = false
 
     init(initialDestination: LaunchDestination = .glance) {
         switch initialDestination {
@@ -93,6 +94,11 @@ struct RootView: View {
         .onChange(of: app.pendingDeepLinkDestination) { _, _ in
             triggerDestinationDeepLinkIfNeeded()
         }
+        .onChange(of: compactPath.count) { _, newCount in
+            if newCount <= 1 {
+                glancePushedFromList = false
+            }
+        }
     }
 
     private func triggerDeepLinkIfNeeded() {
@@ -104,6 +110,7 @@ struct RootView: View {
     private func triggerDestinationDeepLinkIfNeeded() {
         guard let dest = app.pendingDeepLinkDestination else { return }
         app.pendingDeepLinkDestination = nil
+        glancePushedFromList = false
         if horizontalSizeClass == .compact {
             compactPath = NavigationPath([dest])
         } else {
@@ -134,6 +141,7 @@ struct RootView: View {
             return
         }
 
+        glancePushedFromList = false
         if horizontalSizeClass == .compact {
             var nextPath = NavigationPath()
             nextPath.append(MailboxDestination.view(.focus))
@@ -169,7 +177,8 @@ struct RootView: View {
                 onOpenMessageId: { messageId in
                     Task { await openMessageFromGlance(id: messageId) }
                 },
-                onOpenFocusInbox: {
+                onOpenFocusInbox: glancePushedFromList ? nil : {
+                    glancePushedFromList = false
                     compactPath = NavigationPath([MailboxDestination.view(.focus)])
                 }
             )
@@ -181,6 +190,7 @@ struct RootView: View {
                     compactPath.append(msg)
                 },
                 onOpenGlance: {
+                    glancePushedFromList = true
                     compactPath.append(MailboxDestination.glance)
                 }
             )

@@ -66,7 +66,7 @@ struct KeyInfoBadgesView: View {
                 }
 
                 if let amount = keyInfo.amount, !amount.isEmpty {
-                    pill(icon: "yensign.circle", iconColor: MailTheme.flagOrange, text: amount)
+                    pill(icon: KeyInfo.amountSymbolName(for: amount), iconColor: MailTheme.flagOrange, text: amount)
                 }
 
                 if let deadline = keyInfo.deadline, !deadline.isEmpty {

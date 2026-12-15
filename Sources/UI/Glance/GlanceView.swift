@@ -68,7 +68,7 @@ struct GlanceView: View {
                         ProgressView()
                     } else {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(MailTheme.secondaryInk)
                     }
                 }
@@ -79,7 +79,7 @@ struct GlanceView: View {
                     isServerSettingsPresented = true
                 } label: {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 15.5, weight: .medium))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(MailTheme.secondaryInk)
                 }
                 .accessibilityLabel("AI 速览设置")
@@ -262,11 +262,7 @@ struct GlanceView: View {
         let hasTodos = !res.todos.isEmpty
         let openTodosCount = GlancePresentation.openTodosCount(in: res)
 
-        GlanceSummaryBanner(
-            state: res.state,
-            openTodosCount: openTodosCount,
-            showTodosJump: horizontalSizeClass == .compact && hasReport && hasTodos
-        ) { anchor in
+        GlanceSummaryBanner(state: res.state) { anchor in
             jump(to: anchor, proxy: proxy)
         }
 

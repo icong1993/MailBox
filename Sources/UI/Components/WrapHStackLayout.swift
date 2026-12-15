@@ -65,28 +65,30 @@ struct WrapHStackLayout: Layout {
             let clampedWidth = availableWidth.map { min(measured.width, $0) } ?? measured.width
             let itemSize = CGSize(width: clampedWidth, height: measured.height)
 
+            let nextX = currentX > 0 ? currentX + horizontalSpacing : 0
             if let limit = availableWidth,
                currentX > 0,
-               currentX + horizontalSpacing + itemSize.width > limit {
+               nextX + itemSize.width > limit + 0.5 {
                 currentX = 0
                 currentY += rowHeight + verticalSpacing
                 rowHeight = 0
             }
 
-            let originX = currentX
+            let originX = currentX > 0 ? currentX + horizontalSpacing : 0
             let originY = currentY
             placements.append(
                 Placement(index: index, origin: CGPoint(x: originX, y: originY), size: itemSize)
             )
 
-            maxUsedWidth = max(maxUsedWidth, originX + itemSize.width)
+            let endX = originX + itemSize.width
+            maxUsedWidth = max(maxUsedWidth, endX)
             rowHeight = max(rowHeight, itemSize.height)
-            currentX = originX + itemSize.width + horizontalSpacing
+            currentX = endX
         }
 
         let totalHeight = currentY + rowHeight
         return Arrangement(
-            bounds: CGSize(width: maxUsedWidth, height: totalHeight),
+            bounds: CGSize(width: availableWidth ?? maxUsedWidth, height: totalHeight),
             placements: placements
         )
     }
