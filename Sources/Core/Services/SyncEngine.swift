@@ -56,6 +56,7 @@ final class SyncEngine {
     }
 
     private var networkWatcher: NetworkPathWatcher?
+    private var locallyDeletedMessageIds: Set<String> = []
 
     init(database: MailDatabase, session: SessionManager, enableNetworkMonitor: Bool = true) {
         self.database = database
@@ -81,16 +82,32 @@ final class SyncEngine {
         }
         keyInfoUnreadCount = (try? database.fetchKeyInfoUnreadCount()) ?? 0
         starredCount = (try? database.fetchStarredCount()) ?? 0
-        let cachedGlance = try? database.fetchGlanceCache()
-        glance = cachedGlance
-        openGlanceTodosCount = GlancePresentation.openTodosCount(in: cachedGlance)
+        if let rawGlance = try? database.fetchGlanceCache() {
+            let referencedIds = GlancePresentation.referencedMessageIds(in: rawGlance)
+            let localMap = (try? database.fetchMessages(ids: referencedIds)) ?? [:]
+            let projected = GlancePresentation.project(
+                rawGlance,
+                localMessages: localMap,
+                deletedIds: locallyDeletedMessageIds
+            )
+            glance = projected
+            openGlanceTodosCount = GlancePresentation.openTodosCount(in: projected)
+        } else {
+            glance = nil
+            openGlanceTodosCount = 0
+        }
         pendingMutationsCount = (try? database.pendingMutationsCount()) ?? 0
         threadCounts = (try? database.threadCountsMap()) ?? [:]
         dataRevision += 1
     }
 
+    private func reconcileDeletedIdsWithServerGlance(_ res: V1GlanceResponse) {
+        locallyDeletedMessageIds = locallyDeletedMessageIds.filter { res.sources[$0] != nil }
+    }
+
     func updateCachedGlance(_ response: V1GlanceResponse) {
         try? database.saveGlanceCache(response)
+        reconcileDeletedIdsWithServerGlance(response)
         glanceError = nil
         reloadLocalMetrics()
     }
@@ -100,6 +117,7 @@ final class SyncEngine {
         do {
             let res = try await session.client.fetchGlance()
             try? database.saveGlanceCache(res)
+            reconcileDeletedIdsWithServerGlance(res)
             glanceError = nil
             reloadLocalMetrics()
         } catch let err as MailAPIError where err.isSessionEnded {
@@ -122,6 +140,7 @@ final class SyncEngine {
         do {
             let res = try await session.client.refreshGlance(windowHours: windowHours)
             try? database.saveGlanceCache(res)
+            reconcileDeletedIdsWithServerGlance(res)
             reloadLocalMetrics()
             return res
         } catch let err as MailAPIError where err.isSessionEnded {
@@ -197,18 +216,149 @@ final class SyncEngine {
         }
         guard !uniqueIds.isEmpty else { return 0 }
 
-        try await performBatch(ids: uniqueIds, op: op)
-        if op == .delete && pendingMutationsCount == 0 && session.isAuthenticated {
-            await refreshGlanceStateOnly()
+        let previousMap = (try? database.fetchMessages(ids: uniqueIds)) ?? [:]
+        let previousDeletedIds = locallyDeletedMessageIds
+        let previousGlance = try? database.fetchGlanceCache()
+        let nowIso = DateFormatting.toISO8601(Date())
+
+        var mutatedRawGlance = previousGlance
+        var didMutateRawGlance = false
+
+        for id in uniqueIds {
+            switch op {
+            case .markRead:
+                if var msg = previousMap[id] {
+                    msg.isRead = true
+                    try? database.upsertMessage(msg)
+                } else if var cached = mutatedRawGlance, let src = cached.sources[id], !src.isRead {
+                    var nextSources = cached.sources
+                    nextSources[id] = V1GlanceSourcePreviewDTO(
+                        id: src.id,
+                        subject: src.subject,
+                        fromAddress: src.fromAddress,
+                        fromName: src.fromName,
+                        receivedAt: src.receivedAt,
+                        isRead: true,
+                        action: src.action
+                    )
+                    mutatedRawGlance = V1GlanceResponse(
+                        state: cached.state,
+                        todos: cached.todos,
+                        sources: nextSources,
+                        config: cached.config
+                    )
+                    didMutateRawGlance = true
+                }
+            case .markUnread:
+                if var msg = previousMap[id] {
+                    msg.isRead = false
+                    try? database.upsertMessage(msg)
+                }
+            case .star:
+                if var msg = previousMap[id] {
+                    msg.isStarred = true
+                    try? database.upsertMessage(msg)
+                }
+            case .unstar:
+                if var msg = previousMap[id] {
+                    msg.isStarred = false
+                    try? database.upsertMessage(msg)
+                }
+            case .archive:
+                if var msg = previousMap[id] {
+                    msg.archivedAt = nowIso
+                    try? database.upsertMessage(msg)
+                } else if var cached = mutatedRawGlance, let src = cached.sources[id], !src.isRead {
+                    var nextSources = cached.sources
+                    nextSources[id] = V1GlanceSourcePreviewDTO(
+                        id: src.id,
+                        subject: src.subject,
+                        fromAddress: src.fromAddress,
+                        fromName: src.fromName,
+                        receivedAt: src.receivedAt,
+                        isRead: true,
+                        action: src.action
+                    )
+                    mutatedRawGlance = V1GlanceResponse(
+                        state: cached.state,
+                        todos: cached.todos,
+                        sources: nextSources,
+                        config: cached.config
+                    )
+                    didMutateRawGlance = true
+                }
+            case .unarchive:
+                if var msg = previousMap[id] {
+                    msg.archivedAt = nil
+                    try? database.upsertMessage(msg)
+                }
+            case .delete:
+                locallyDeletedMessageIds.insert(id)
+                try? database.deleteMessages(ids: [id])
+            }
         }
-        return uniqueIds.count
+        if didMutateRawGlance, let mutatedRawGlance {
+            try? database.saveGlanceCache(mutatedRawGlance)
+        }
+        reloadLocalMetrics()
+
+        do {
+            try await performBatch(ids: uniqueIds, op: op)
+            if op == .delete && pendingMutationsCount == 0 && session.isAuthenticated {
+                await refreshGlanceStateOnly()
+            }
+            return uniqueIds.count
+        } catch {
+            locallyDeletedMessageIds = previousDeletedIds
+            for msg in previousMap.values {
+                try? database.upsertMessage(msg)
+            }
+            if didMutateRawGlance, let previousGlance {
+                try? database.saveGlanceCache(previousGlance)
+            }
+            reloadLocalMetrics()
+            throw error
+        }
+    }
+
+    func snoozeMessages(ids: [String], until date: Date?) async throws {
+        var seen = Set<String>()
+        var uniqueIds: [String] = []
+        for id in ids where !id.isEmpty {
+            if seen.insert(id).inserted {
+                uniqueIds.append(id)
+            }
+        }
+        guard !uniqueIds.isEmpty else { return }
+
+        let iso = date.map { DateFormatting.toISO8601($0) }
+        for id in uniqueIds {
+            if let msg = try? database.fetchMessage(id: id) {
+                try await snooze(msg, until: date)
+            } else {
+                do {
+                    let updated = try await session.client.patchMessage(
+                        id: id,
+                        patch: V1PatchMessageRequest(snoozedUntil: .some(iso))
+                    )
+                    try? database.upsertMessage(MessageEntity(from: updated))
+                    reloadLocalMetrics()
+                } catch let err as MailAPIError where err.isSessionEnded {
+                    session.handleSessionInvalidated(message: err.localizedDescription)
+                    throw err
+                }
+            }
+        }
+        refreshGlanceIfAffected(messageIds: uniqueIds)
     }
 
     private func refreshGlanceIfAffected(messageIds: [String]) {
-        guard session.isAuthenticated, !messageIds.isEmpty, let current = glance else { return }
+        guard session.isAuthenticated, !messageIds.isEmpty else { return }
+        let target = (try? database.fetchGlanceCache()) ?? glance
+        guard let target else { return }
         let affected = messageIds.contains { msgId in
-            current.sources[msgId] != nil
-                || current.todos.contains { $0.sourceMessageIds.contains(msgId) }
+            target.sources[msgId] != nil
+                || target.todos.contains { $0.sourceMessageIds.contains(msgId) }
         }
         guard affected else { return }
         Task { [weak self] in
@@ -319,6 +469,7 @@ final class SyncEngine {
                 let page = try await session.client.syncMessages(afterSeq: afterSeq, cursor: cursor, limit: 100)
 
                 if page.resyncRequired {
+                    locallyDeletedMessageIds.removeAll()
                     try database.resetAllData()
                     afterSeq = 0
                     cursor = nil
@@ -361,6 +512,7 @@ final class SyncEngine {
             }
             if let glance = try? await session.client.fetchGlance() {
                 try? database.saveGlanceCache(glance)
+                reconcileDeletedIdsWithServerGlance(glance)
                 glanceError = nil
             }
             reloadLocalMetrics()
@@ -616,6 +768,7 @@ final class SyncEngine {
     }
 
     func deleteMessage(_ msg: MessageEntity) async throws {
+        locallyDeletedMessageIds.insert(msg.id)
         try database.deleteMessages(ids: [msg.id])
         reloadLocalMetrics()
 
@@ -634,6 +787,7 @@ final class SyncEngine {
             if let apiErr = error as? MailAPIError, apiErr.isSessionEnded {
                 session.handleSessionInvalidated(message: apiErr.localizedDescription)
             }
+            locallyDeletedMessageIds.remove(msg.id)
             try? database.upsertMessage(msg)
             reloadLocalMetrics()
             throw error
@@ -648,6 +802,7 @@ final class SyncEngine {
                 try? database.clearPendingMutation(messageId: id)
             }
             if op == .delete {
+                locallyDeletedMessageIds.formUnion(ids)
                 try database.deleteMessages(ids: ids)
                 reloadLocalMetrics()
             } else {
@@ -658,6 +813,7 @@ final class SyncEngine {
             for id in ids {
                 switch op {
                 case .delete:
+                    locallyDeletedMessageIds.insert(id)
                     try? database.deleteMessages(ids: [id])
                     try? database.enqueuePendingMutation(
                         messageId: id,

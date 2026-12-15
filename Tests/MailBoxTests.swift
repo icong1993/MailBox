@@ -1428,4 +1428,163 @@ final class MailBoxTests: XCTestCase {
         XCTAssertEqual(KeyInfo.amountSymbolName(for: "CHF 100"), "banknote")
         XCTAssertEqual(KeyInfo.amountSymbolName(for: "100 积分"), "banknote")
     }
+
+    func testGlanceLocalProjectionAndDatabaseBatchFetch() throws {
+        let db = try MailDatabase(path: nil)
+        XCTAssertTrue(try db.fetchMessages(ids: []).isEmpty)
+
+        let now = try XCTUnwrap(DateFormatting.parseISO8601("2026-12-15T12:00:00.000Z"))
+        let futureSnooze = "2026-12-15T20:00:00.000Z"
+
+        var m1 = MessageEntity(from: makeSummaryDTO(id: "m1", syncSeq: 1, action: .forward, isRead: false))
+        var m2 = MessageEntity(from: makeSummaryDTO(id: "m2", syncSeq: 2, action: .forward, isRead: false))
+        var m3 = MessageEntity(from: makeSummaryDTO(id: "m3", syncSeq: 3, action: .inbox, isRead: false))
+        var m4 = MessageEntity(from: makeSummaryDTO(id: "m4", syncSeq: 4, action: .inbox, isRead: false))
+        try db.applySyncBatch(updated: [m1, m2, m3, m4], deletedIds: [], newSeq: 4)
+
+        let fetched = try db.fetchMessages(ids: ["m1", "m2", "m1", "missing"])
+        XCTAssertEqual(Set(fetched.keys), ["m1", "m2"])
+
+        let sources: [String: V1GlanceSourcePreviewDTO] = [
+            "m1": makeGlanceSource(id: "m1", isRead: false),
+            "m2": makeGlanceSource(id: "m2", isRead: false),
+            "m3": makeGlanceSource(id: "m3", isRead: false),
+            "m4": makeGlanceSource(id: "m4", isRead: false),
+        ]
+
+        let report = V1GlanceReportDTO(
+            overview: "原始 4 封未读汇总",
+            importantItems: [
+                V1GlanceImportantItemDTO(
+                    id: "imp-1",
+                    title: "确认 Mox 入账",
+                    summary: "请核对 HKD 2,000.00",
+                    urgency: .urgent,
+                    tag: "入账确认",
+                    messageIds: ["m1"],
+                    threadIds: ["t1"],
+                    senderSummary: "Mox",
+                    keyInfo: .empty
+                ),
+            ],
+            normalItems: [
+                V1GlanceNormalItemDTO(
+                    id: "norm-1",
+                    title: "GitHub 通知",
+                    summary: "两条构建记录",
+                    category: .notification,
+                    messageIds: ["m2", "m3"],
+                    senderSummary: "GitHub",
+                    keyInfo: .empty
+                ),
+            ],
+            lowPriorityGroups: [
+                V1GlanceLowPriorityGroupDTO(
+                    category: .newsletter,
+                    label: "周刊",
+                    count: 1,
+                    summary: "1 封技术周刊",
+                    messageIds: ["m4"]
+                ),
+            ]
+        )
+
+        let todo = V1GlanceTodoDTO(
+            id: "todo-1",
+            fingerprint: "fp-mox",
+            title: "核实 Mox 入账",
+            detail: "",
+            priority: .high,
+            dueAt: nil,
+            status: .open,
+            sourceMessageIds: ["m1"],
+            sourceThreadIds: ["t1"],
+            firstSeenAt: "2026-12-15T10:00:00.000Z",
+            lastSeenAt: "2026-12-15T10:00:00.000Z",
+            completedAt: nil,
+            updatedAt: "2026-12-15T10:00:00.000Z",
+            sources: [sources["m1"]!]
+        )
+
+        let rawResponse = V1GlanceResponse(
+            state: V1GlanceStateDTO(
+                status: .ready,
+                windowHours: 24,
+                windowMaxMessages: 50,
+                windowStart: "2026-12-14T12:00:00.000Z",
+                windowEnd: "2026-12-15T12:00:00.000Z",
+                sourceCount: 4,
+                focusCount: 2,
+                normalCount: 2,
+                latestMessageAt: "2026-12-15T10:00:00.000Z",
+                triggerReason: .manual,
+                triggerMessageId: nil,
+                report: report,
+                lastError: nil,
+                generation: 1,
+                updatedAt: "2026-12-15T10:00:00.000Z",
+                lastSucceededAt: "2026-12-15T10:00:00.000Z"
+            ),
+            todos: [todo],
+            sources: sources,
+            config: V1GlanceConfigDTO(enabled: true, windowHours: 24, maxMessages: 50)
+        )
+
+        // 1. 全部未读：保留原始 overview 与分组
+        let unpruned = GlancePresentation.project(
+            rawResponse,
+            localMessages: try db.fetchMessages(ids: ["m1", "m2", "m3", "m4"]),
+            now: now
+        )
+        XCTAssertEqual(unpruned.state.report?.overview, "原始 4 封未读汇总")
+        XCTAssertEqual(unpruned.state.sourceCount, 4)
+
+        // 2. m1 本地标为已读：需要跟进移除，overview 置空，sourceCount 减 1，待办保留但来源反映已读
+        m1.isRead = true
+        try db.upsertMessage(m1)
+        let afterReadM1 = GlancePresentation.project(
+            rawResponse,
+            localMessages: try db.fetchMessages(ids: ["m1", "m2", "m3", "m4"]),
+            now: now
+        )
+        XCTAssertEqual(afterReadM1.state.report?.overview, "")
+        XCTAssertTrue(afterReadM1.state.report?.importantItems.isEmpty ?? false)
+        XCTAssertEqual(afterReadM1.state.sourceCount, 3)
+        XCTAssertEqual(afterReadM1.todos.first?.status, .open)
+        XCTAssertEqual(afterReadM1.todos.first?.sources.first?.isRead, true)
+
+        // 3. 多封条目中 m2 归档、m3 设为未来稍后提醒：先保留 1 封，两者都处理后整条移除
+        m2.archivedAt = "2026-12-15T11:30:00.000Z"
+        try db.upsertMessage(m2)
+        let afterArchiveM2 = GlancePresentation.project(
+            rawResponse,
+            localMessages: try db.fetchMessages(ids: ["m1", "m2", "m3", "m4"]),
+            now: now
+        )
+        XCTAssertEqual(afterArchiveM2.state.report?.normalItems.first?.messageIds, ["m3"])
+        XCTAssertEqual(afterArchiveM2.state.sourceCount, 2)
+
+        m3.snoozedUntil = futureSnooze
+        try db.upsertMessage(m3)
+        let afterSnoozeM3 = GlancePresentation.project(
+            rawResponse,
+            localMessages: try db.fetchMessages(ids: ["m1", "m2", "m3", "m4"]),
+            now: now
+        )
+        XCTAssertTrue(afterSnoozeM3.state.report?.normalItems.isEmpty ?? false)
+        XCTAssertEqual(afterSnoozeM3.state.sourceCount, 1)
+
+        // 4. m4 本地删除：全部处理完毕，sourceCount 归零，3 个分组全空，未完成待办仍保留
+        let afterDeleteAll = GlancePresentation.project(
+            rawResponse,
+            localMessages: try db.fetchMessages(ids: ["m1", "m2", "m3", "m4"]),
+            deletedIds: ["m4"],
+            now: now
+        )
+        XCTAssertEqual(afterDeleteAll.state.sourceCount, 0)
+        XCTAssertTrue(afterDeleteAll.state.report?.importantItems.isEmpty ?? false)
+        XCTAssertTrue(afterDeleteAll.state.report?.normalItems.isEmpty ?? false)
+        XCTAssertTrue(afterDeleteAll.state.report?.lowPriorityGroups.isEmpty ?? false)
+        XCTAssertEqual(afterDeleteAll.todos.count, 1)
+    }
 }

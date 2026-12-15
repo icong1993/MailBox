@@ -19,6 +19,7 @@ struct GlanceView: View {
     @State private var updatingTodoId: String? = nil
     @State private var isBatchPending: Bool = false
     @State private var isServerSettingsPresented: Bool = false
+    @State private var snoozeTargetIds: [String]? = nil
 
     private var response: V1GlanceResponse? {
         app.syncEngine.glance
@@ -113,6 +114,25 @@ struct GlanceView: View {
                 ServerSettingsView()
             }
             .tint(MailTheme.accent)
+        }
+        .confirmationDialog(
+            "稍后提醒",
+            isPresented: Binding(
+                get: { snoozeTargetIds != nil },
+                set: { if !$0 { snoozeTargetIds = nil } }
+            ),
+            presenting: snoozeTargetIds
+        ) { ids in
+            Button("3 小时后") {
+                applySnooze(ids: ids, date: Date().addingTimeInterval(3 * 3600))
+            }
+            Button("今晚 20:00") {
+                applySnooze(ids: ids, date: tonightDate())
+            }
+            Button("明早 09:00") {
+                applySnooze(ids: ids, date: tomorrowMorningDate())
+            }
+            Button("取消", role: .cancel) {}
         }
     }
 
@@ -288,6 +308,9 @@ struct GlanceView: View {
         } else if hasReport, let report = res.state.report {
             reportView(report, sources: res.sources)
         } else if hasTodos {
+            if !isRunning && res.state.status == .ready && res.state.sourceCount == 0 {
+                allClearCard(windowHours: res.state.windowHours)
+            }
             todoView(res.todos, sources: res.sources)
         } else if isRunning {
             runningPlaceholderCard
@@ -352,8 +375,19 @@ struct GlanceView: View {
                 handleOTPCopied(otp: otp, singleMessageId: singleMessageId)
             },
             onBatchAction: { ids, op in
-                let toastText = (op == .archive) ? "已归档 \(ids.count) 封邮件" : "已将 \(ids.count) 封邮件标为已读"
+                let toastText: String
+                switch op {
+                case .archive:
+                    toastText = "已归档 \(ids.count) 封邮件"
+                case .delete:
+                    toastText = "已删除 \(ids.count) 封邮件"
+                default:
+                    toastText = "已将 \(ids.count) 封邮件标为已读"
+                }
                 Task { await runBatch(ids: ids, op: op, successToast: toastText) }
+            },
+            onSnoozeMessages: { ids in
+                snoozeTargetIds = ids
             }
         )
     }
@@ -430,16 +464,30 @@ struct GlanceView: View {
     }
 
     private func allClearCard(windowHours: Int) -> some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 28))
                 .foregroundStyle(MailTheme.successGreen)
             Text("\(GlancePresentation.rangeLabel(hours: windowHours))没有未读邮件")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(MailTheme.ink)
+            Button("重新整理") {
+                Task { await refreshOnline(windowHours: windowHours) }
+            }
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(MailTheme.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(
+                MailTheme.accentSoft,
+                in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+            )
+            .buttonStyle(.plain)
+            .disabled(isRunning)
+            .padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 44)
+        .padding(.vertical, 40)
         .mailCard(padding: 16)
     }
 
@@ -606,6 +654,36 @@ struct GlanceView: View {
             app.handleOTPCopied(code: otp, for: msg)
         } else {
             app.showToast("已复制验证码 \(otp)")
+        }
+    }
+
+    private func tonightDate() -> Date {
+        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        comps.hour = 20
+        comps.minute = 0
+        let target = Calendar.current.date(from: comps) ?? Date().addingTimeInterval(4 * 3600)
+        return target > Date() ? target : Date().addingTimeInterval(3 * 3600)
+    }
+
+    private func tomorrowMorningDate() -> Date {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        var comps = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
+        comps.hour = 9
+        comps.minute = 0
+        return Calendar.current.date(from: comps) ?? tomorrow
+    }
+
+    private func applySnooze(ids: [String], date: Date) {
+        guard !ids.isEmpty, !isBatchPending else { return }
+        isBatchPending = true
+        Task {
+            defer { isBatchPending = false }
+            do {
+                try await app.syncEngine.snoozeMessages(ids: ids, until: date)
+                app.showToast("已设置稍后提醒")
+            } catch {
+                app.showToast(error.localizedDescription, isError: true)
+            }
         }
     }
 }

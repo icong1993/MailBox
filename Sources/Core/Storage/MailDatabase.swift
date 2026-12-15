@@ -242,6 +242,42 @@ final class MailDatabase: @unchecked Sendable {
         }
     }
 
+    func fetchMessages(ids: [String]) throws -> [String: MessageEntity] {
+        var seen = Set<String>()
+        var uniqueIds: [String] = []
+        for id in ids where !id.isEmpty {
+            if seen.insert(id).inserted {
+                uniqueIds.append(id)
+            }
+        }
+        guard !uniqueIds.isEmpty else { return [:] }
+
+        return try dbQueue.read { db in
+            var map: [String: MessageEntity] = [:]
+            let chunkSize = 200
+            var start = 0
+            while start < uniqueIds.count {
+                let end = min(start + chunkSize, uniqueIds.count)
+                let chunk = Array(uniqueIds[start..<end])
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                var arguments = StatementArguments()
+                for id in chunk {
+                    arguments += [id]
+                }
+                let rows = try MessageEntity.fetchAll(
+                    db,
+                    sql: "SELECT * FROM messages WHERE id IN (\(placeholders))",
+                    arguments: arguments
+                )
+                for row in rows {
+                    map[row.id] = row
+                }
+                start = end
+            }
+            return map
+        }
+    }
+
     func fetchLatestMessageId() throws -> String? {
         try dbQueue.read { db in
             try String.fetchOne(db, sql: "SELECT id FROM messages ORDER BY receivedAt DESC, id DESC LIMIT 1")

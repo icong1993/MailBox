@@ -9,6 +9,7 @@ struct GlanceReportSections: View {
     let onCopiedText: (String) -> Void
     let onOTPCopied: (String, String?) -> Void
     let onBatchAction: ([String], BatchOp) -> Void
+    let onSnoozeMessages: ([String]) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -143,26 +144,54 @@ struct GlanceReportSections: View {
 
                 Spacer(minLength: 6)
 
-                if unread {
-                    Button {
-                        onBatchAction(validIds, .markRead)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle")
-                                .font(.system(size: 11.5, weight: .semibold))
-                            Text("标为已读")
-                                .font(.system(size: 12, weight: .semibold))
+                if !validIds.isEmpty {
+                    HStack(spacing: 6) {
+                        if unread {
+                            Button {
+                                onBatchAction(validIds, .markRead)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "checkmark.circle")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                    Text("已读")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundStyle(MailTheme.accent)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4.5)
+                                .background(
+                                    MailTheme.accentSoft,
+                                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBatchPending)
                         }
-                        .foregroundStyle(MailTheme.accent)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            MailTheme.accentSoft,
-                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                        )
+
+                        Button {
+                            onBatchAction(validIds, .archive)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "archivebox")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                Text("归档")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .foregroundStyle(MailTheme.secondaryInk)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4.5)
+                            .background(
+                                MailTheme.subtleSurface,
+                                in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                    .stroke(MailTheme.divider, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isBatchPending)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isBatchPending)
                 }
             }
             .padding(.top, 1)
@@ -180,6 +209,17 @@ struct GlanceReportSections: View {
                     lineWidth: 1
                 )
         )
+        .contentShape(Rectangle())
+        .contextMenu {
+            if !validIds.isEmpty {
+                messageContextMenu(
+                    ids: validIds,
+                    unread: unread,
+                    singleId: singleId,
+                    includeSnooze: true
+                )
+            }
+        }
     }
 
     // MARK: - 2. 了解一下
@@ -217,6 +257,7 @@ struct GlanceReportSections: View {
     private func normalRow(_ item: V1GlanceNormalItemDTO) -> some View {
         let validIds = GlancePresentation.validMessageIds(item.messageIds, sources: sources)
         let singleId = validIds.count == 1 ? validIds[0] : nil
+        let unread = GlancePresentation.hasUnread(validIds, sources: sources)
         let catColor = MailTheme.color(for: item.category)
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -268,30 +309,71 @@ struct GlanceReportSections: View {
                 multiSourceChips(ids: validIds)
             }
 
-            HStack(spacing: 8) {
-                if !item.senderSummary.isEmpty {
-                    Text(item.senderSummary)
-                        .font(.system(size: 12))
-                        .foregroundStyle(MailTheme.tertiaryInk)
-                        .lineLimit(1)
+            if !item.keyInfo.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    KeyInfoBadgesView(
+                        keyInfo: item.keyInfo,
+                        compact: true,
+                        onCopied: onCopiedText,
+                        onOTPCopied: { otp in
+                            onOTPCopied(otp, singleId)
+                        }
+                    )
                 }
+            }
 
-                if !item.keyInfo.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        KeyInfoBadgesView(
-                            keyInfo: item.keyInfo,
-                            compact: true,
-                            onCopied: onCopiedText,
-                            onOTPCopied: { otp in
-                                onOTPCopied(otp, singleId)
-                            }
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    if !item.senderSummary.isEmpty {
+                        Text(item.senderSummary)
+                            .lineLimit(1)
+                    }
+                    if validIds.count > 1 {
+                        Text("· \(validIds.count) 封邮件")
+                            .monospacedDigit()
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(MailTheme.tertiaryInk)
+
+                Spacer(minLength: 6)
+
+                if !validIds.isEmpty && unread {
+                    Button {
+                        onBatchAction(validIds, .markRead)
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "checkmark.circle")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("已读")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(MailTheme.accent)
+                        .padding(.horizontal, 8.5)
+                        .padding(.vertical, 4)
+                        .background(
+                            MailTheme.accentSoft,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
                         )
                     }
+                    .buttonStyle(.plain)
+                    .disabled(isBatchPending)
                 }
             }
         }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if !validIds.isEmpty {
+                messageContextMenu(
+                    ids: validIds,
+                    unread: unread,
+                    singleId: singleId,
+                    includeSnooze: true
+                )
+            }
+        }
     }
 
     // MARK: - 3. 可略过（默认收起 + 顶栏一键已读/归档）
@@ -386,6 +468,7 @@ struct GlanceReportSections: View {
 
     private func lowPriorityGroupCard(_ group: V1GlanceLowPriorityGroupDTO) -> some View {
         let validIds = GlancePresentation.validMessageIds(group.messageIds, sources: sources)
+        let groupHasUnread = GlancePresentation.hasUnread(validIds, sources: sources)
         let catColor = MailTheme.color(for: group.category)
 
         return VStack(alignment: .leading, spacing: 7) {
@@ -405,7 +488,49 @@ struct GlanceReportSections: View {
                     .monospacedDigit()
                     .foregroundStyle(MailTheme.secondaryInk)
 
-                Spacer()
+                Spacer(minLength: 4)
+
+                if !validIds.isEmpty {
+                    HStack(spacing: 5) {
+                        if groupHasUnread {
+                            Button {
+                                onBatchAction(validIds, .markRead)
+                            } label: {
+                                Text("已读")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(MailTheme.accent)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        MailTheme.accentSoft,
+                                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBatchPending)
+                        }
+
+                        Button {
+                            onBatchAction(validIds, .archive)
+                        } label: {
+                            Text("归档")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(MailTheme.secondaryInk)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(
+                                    MailTheme.surface,
+                                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
+                                        .stroke(MailTheme.divider, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isBatchPending)
+                    }
+                }
             }
 
             if !group.summary.isEmpty {
@@ -420,9 +545,61 @@ struct GlanceReportSections: View {
             }
         }
         .mailInsetCard(padding: 11)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if !validIds.isEmpty {
+                messageContextMenu(
+                    ids: validIds,
+                    unread: groupHasUnread,
+                    singleId: validIds.count == 1 ? validIds[0] : nil,
+                    includeSnooze: false
+                )
+            }
+        }
     }
 
     // MARK: - Helpers
+
+    @ViewBuilder
+    private func messageContextMenu(
+        ids: [String],
+        unread: Bool,
+        singleId: String?,
+        includeSnooze: Bool
+    ) -> some View {
+        if unread {
+            Button {
+                onBatchAction(ids, .markRead)
+            } label: {
+                Label("标为已读", systemImage: "checkmark.circle")
+            }
+        }
+        Button {
+            onBatchAction(ids, .archive)
+        } label: {
+            Label("归档", systemImage: "archivebox")
+        }
+        if includeSnooze {
+            Button {
+                onSnoozeMessages(ids)
+            } label: {
+                Label("稍后提醒", systemImage: "clock")
+            }
+        }
+        if let singleId {
+            Button {
+                onOpenMessageId(singleId)
+            } label: {
+                Label("打开原邮件", systemImage: "envelope.open")
+            }
+        }
+        Divider()
+        Button(role: .destructive) {
+            onBatchAction(ids, .delete)
+        } label: {
+            Label("删除", systemImage: "trash")
+        }
+    }
 
     private func multiSourceChips(ids: [String]) -> some View {
         WrapHStackLayout(horizontalSpacing: 6, verticalSpacing: 6) {

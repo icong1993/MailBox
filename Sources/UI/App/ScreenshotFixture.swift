@@ -98,7 +98,7 @@ enum ScreenshotFixture {
                 dmarc: .pass,
                 hasRaw: true,
                 hasAttachments: true,
-                isRead: true,
+                isRead: false,
                 isStarred: true,
                 archivedAt: nil,
                 snoozedUntil: nil
@@ -164,7 +164,7 @@ enum ScreenshotFixture {
                 dmarc: .pass,
                 hasRaw: false,
                 hasAttachments: false,
-                isRead: true,
+                isRead: false,
                 isStarred: false,
                 archivedAt: nil,
                 snoozedUntil: nil
@@ -249,7 +249,7 @@ enum ScreenshotFixture {
                 fromAddress: "billing@cloud.example.com",
                 fromName: "Cloud Billing",
                 receivedAt: ts2,
-                isRead: true,
+                isRead: false,
                 action: .forward
             ),
             "demo-msg-personal": V1GlanceSourcePreviewDTO(
@@ -267,7 +267,7 @@ enum ScreenshotFixture {
                 fromAddress: "express@logistics.example.com",
                 fromName: "顺丰速运通知",
                 receivedAt: ts4,
-                isRead: true,
+                isRead: false,
                 action: .forward
             ),
             "demo-msg-inbox": V1GlanceSourcePreviewDTO(
