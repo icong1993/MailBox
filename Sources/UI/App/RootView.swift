@@ -4,10 +4,24 @@ struct RootView: View {
     @Environment(AppContainer.self) private var app
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    @State private var selectedDestination: MailboxDestination? = .view(.focus)
+    @State private var selectedDestination: MailboxDestination?
     @State private var selectedMessage: MessageEntity? = nil
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var compactPath = NavigationPath([MailboxDestination.view(.focus)])
+    @State private var compactPath: NavigationPath
+
+    init(initialDestination: LaunchDestination = .glance) {
+        switch initialDestination {
+        case .glance:
+            _selectedDestination = State(initialValue: .glance)
+            _compactPath = State(initialValue: NavigationPath([MailboxDestination.glance]))
+        case .focus:
+            _selectedDestination = State(initialValue: .view(.focus))
+            _compactPath = State(initialValue: NavigationPath([MailboxDestination.view(.focus)]))
+        case .mailboxes:
+            _selectedDestination = State(initialValue: .glance)
+            _compactPath = State(initialValue: NavigationPath())
+        }
+    }
 
     var body: some View {
         Group {
@@ -32,7 +46,13 @@ struct RootView: View {
                     if let dest = selectedDestination {
                         splitContentView(for: dest)
                     } else {
-                        MessageListView(destination: .view(.focus), selectedMessage: $selectedMessage)
+                        MessageListView(
+                            destination: .view(.focus),
+                            selectedMessage: $selectedMessage,
+                            onOpenGlance: {
+                                selectedDestination = .glance
+                            }
+                        )
                     }
                 } detail: {
                     if let msg = selectedMessage {
@@ -145,13 +165,25 @@ struct RootView: View {
         case .drafts:
             DraftsListView()
         case .glance:
-            GlanceView { messageId in
-                Task { await openMessageFromGlance(id: messageId) }
-            }
+            GlanceView(
+                onOpenMessageId: { messageId in
+                    Task { await openMessageFromGlance(id: messageId) }
+                },
+                onOpenFocusInbox: {
+                    compactPath = NavigationPath([MailboxDestination.view(.focus)])
+                }
+            )
         default:
-            MessageListView(destination: dest, selectedMessage: .constant(nil)) { msg in
-                compactPath.append(msg)
-            }
+            MessageListView(
+                destination: dest,
+                selectedMessage: .constant(nil),
+                onOpenMessage: { msg in
+                    compactPath.append(msg)
+                },
+                onOpenGlance: {
+                    compactPath.append(MailboxDestination.glance)
+                }
+            )
         }
     }
 
@@ -161,11 +193,22 @@ struct RootView: View {
         case .drafts:
             DraftsListView()
         case .glance:
-            GlanceView { messageId in
-                Task { await openMessageFromGlance(id: messageId) }
-            }
+            GlanceView(
+                onOpenMessageId: { messageId in
+                    Task { await openMessageFromGlance(id: messageId) }
+                },
+                onOpenFocusInbox: {
+                    selectedDestination = .view(.focus)
+                }
+            )
         default:
-            MessageListView(destination: dest, selectedMessage: $selectedMessage)
+            MessageListView(
+                destination: dest,
+                selectedMessage: $selectedMessage,
+                onOpenGlance: {
+                    selectedDestination = .glance
+                }
+            )
         }
     }
 }

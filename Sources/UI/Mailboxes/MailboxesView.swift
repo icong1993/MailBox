@@ -12,17 +12,17 @@ struct MailboxesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                GlanceHeroCard(
+                    glance: app.syncEngine.glance,
+                    isRefreshing: app.syncEngine.isGlanceRunning,
+                    selection: selection,
+                    fallbackUnreadCount: app.syncEngine.counts.totalUnread,
+                    onRefresh: { Task { await refreshGlanceFromOverview() } }
+                )
+
                 bentoOverviewGrid
 
                 mailboxGroupSection(title: "收件视图") {
-                    groupRow(
-                        destination: .view(.inbox),
-                        title: "普通收件",
-                        icon: "tray",
-                        iconColor: MailTheme.secondaryInk,
-                        count: app.syncEngine.counts.inboxUnread,
-                        showsDivider: true
-                    )
                     groupRow(
                         destination: .view(.snoozed),
                         title: "稍后提醒",
@@ -140,17 +140,17 @@ struct MailboxesView: View {
                 showsFocusDot: true
             )
             bentoTile(
+                destination: .view(.inbox),
+                title: "普通收件",
+                icon: "tray",
+                count: app.syncEngine.counts.inboxUnread,
+                showsFocusDot: false
+            )
+            bentoTile(
                 destination: .keyInfoOnly,
                 title: "验证码与待办",
                 icon: "key",
                 count: app.syncEngine.keyInfoUnreadCount,
-                showsFocusDot: false
-            )
-            bentoTile(
-                destination: .glance,
-                title: "AI 速览",
-                icon: "sparkles",
-                count: app.syncEngine.openGlanceTodosCount,
                 showsFocusDot: false
             )
             bentoTile(
@@ -412,5 +412,15 @@ struct MailboxesView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .mailBottomBarChrome()
+    }
+
+    private func refreshGlanceFromOverview() async {
+        guard app.session.isAuthenticated, !app.syncEngine.isGlanceRunning else { return }
+        do {
+            _ = try await app.syncEngine.triggerGlanceRefresh()
+            app.showToast("已更新 AI 速览")
+        } catch {
+            app.showToast("刷新失败：\(error.localizedDescription)", isError: true)
+        }
     }
 }

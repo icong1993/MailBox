@@ -18,6 +18,8 @@ final class AppContainer {
 
     var toastMessage: String? = nil
     var toastIsError: Bool = false
+    var toastActionTitle: String? = nil
+    private var toastAction: (() -> Void)? = nil
     private var toastTask: Task<Void, Never>?
     private let minimizedDraftDefaultsKey = "mailbox.minimized_draft_v1"
 
@@ -103,21 +105,45 @@ final class AppContainer {
         }
     }
 
-    func showToast(_ message: String, isError: Bool = false) {
+    func showToast(
+        _ message: String,
+        isError: Bool = false,
+        actionTitle: String? = nil,
+        onAction: (() -> Void)? = nil
+    ) {
         toastTask?.cancel()
         withAnimation(.easeInOut(duration: 0.18)) {
             toastMessage = message
             toastIsError = isError
+            toastActionTitle = actionTitle
+            toastAction = onAction
         }
+        let durationSeconds: Double = (actionTitle != nil && onAction != nil) ? 4.2 : 2.4
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.4))
+            try? await Task.sleep(for: .seconds(durationSeconds))
             if Task.isCancelled { return }
             await MainActor.run {
                 withAnimation(.easeInOut(duration: 0.2)) {
-                    self?.toastMessage = nil
+                    self?.clearToast()
                 }
             }
         }
+    }
+
+    func triggerToastAction() {
+        let action = toastAction
+        toastTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            clearToast()
+        }
+        action?()
+    }
+
+    private func clearToast() {
+        toastMessage = nil
+        toastIsError = false
+        toastActionTitle = nil
+        toastAction = nil
     }
 
     func presentNewCompose() {
@@ -254,13 +280,13 @@ struct MailBoxApp: App {
                     if let screen = app.screenshotScreen {
                         screenshotRootView(for: screen)
                     } else if app.session.isAuthenticated {
-                        RootView()
+                        RootView(initialDestination: app.session.effectiveLaunchDestination)
                     } else {
                         PairingView()
                     }
                     #else
                     if app.session.isAuthenticated {
-                        RootView()
+                        RootView(initialDestination: app.session.effectiveLaunchDestination)
                     } else {
                         PairingView()
                     }
@@ -287,9 +313,14 @@ struct MailBoxApp: App {
             }
             .overlay(alignment: .top) {
                 if let toast = app.toastMessage {
-                    ToastBanner(message: toast, isError: app.toastIsError)
-                        .padding(.top, 8)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                    ToastBanner(
+                        message: toast,
+                        isError: app.toastIsError,
+                        actionTitle: app.toastActionTitle,
+                        onAction: { app.triggerToastAction() }
+                    )
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             .sheet(item: Binding(
@@ -353,6 +384,11 @@ struct MailBoxApp: App {
         case .mailboxes:
             NavigationStack {
                 MailboxesView()
+            }
+            .tint(MailTheme.accent)
+        case .glance:
+            NavigationStack {
+                GlanceView(onOpenMessageId: { _ in }, onOpenFocusInbox: {})
             }
             .tint(MailTheme.accent)
         case .list:

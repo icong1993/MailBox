@@ -1,91 +1,246 @@
 import SwiftUI
 
+private enum GlanceMobileTab: String, Hashable {
+    case report
+    case todos
+}
+
 struct GlanceView: View {
     @Environment(AppContainer.self) private var app
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var onOpenMessageId: (String) -> Void
+    var onOpenFocusInbox: (() -> Void)? = nil
 
-    @State private var response: V1GlanceResponse? = nil
-    @State private var isLoading: Bool = false
-    @State private var isRefreshing: Bool = false
-    @State private var updatingTodoId: String? = nil
+    @State private var pendingHours: Int? = nil
+    @State private var mobileTab: GlanceMobileTab = .report
+    @State private var isLowExpanded: Bool = false
     @State private var showClosedTodos: Bool = false
-    @State private var expandedLowGroups: Set<String> = []
-    @State private var errorMessage: String? = nil
+    @State private var updatingTodoId: String? = nil
+    @State private var isBatchPending: Bool = false
+    @State private var isServerSettingsPresented: Bool = false
 
-    private let quickWindows = [6, 12, 24, 48, 72]
+    private var response: V1GlanceResponse? {
+        app.syncEngine.glance
+    }
+
+    private var isRunning: Bool {
+        app.syncEngine.isGlanceRunning
+    }
+
+    private var effectiveHours: Int {
+        pendingHours ?? response?.state.windowHours ?? response?.config.windowHours ?? 24
+    }
+
+    private var shouldPollRunning: Bool {
+        response?.state.status == .running && !app.isScreenshotDemo
+    }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                if let errorMessage {
-                    errorBanner(errorMessage)
-                }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    controlsHeader
+                    statusNoticeSection
 
-                if let response {
-                    if !response.config.enabled {
-                        disabledNoticeCard
+                    if let response {
+                        mainContentSection(response, proxy: proxy)
+                    } else if app.syncEngine.glanceError != nil {
+                        emptyFallbackCard
+                    } else {
+                        loadingPlaceholderCard
                     }
-                    summaryCard(response)
-                    todosSection(response)
-
-                    if let report = response.state.report {
-                        importantSection(report.importantItems, sources: response.sources)
-                        normalSection(report.normalItems, sources: response.sources)
-                        lowPrioritySection(report.lowPriorityGroups, sources: response.sources)
-                    } else if response.state.status == .running {
-                        generatingPlaceholderCard
-                    } else if response.state.status == .idle {
-                        idlePlaceholderCard
-                    }
-                } else if isLoading {
-                    ProgressView("正在加载 AI 速览…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 64)
-                } else {
-                    emptyPlaceholderCard
                 }
+                .padding(.horizontal, MailTheme.Spacing.pageH)
+                .padding(.top, 10)
+                .padding(.bottom, 22)
             }
-            .padding(14)
         }
         .background(MailTheme.canvas)
         .navigationTitle("AI 速览")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
-                    Task { await refreshOnline(windowHours: response?.state.windowHours) }
+                    Task { await refreshOnline(windowHours: effectiveHours) }
                 } label: {
-                    if isRefreshing {
+                    if isRunning {
                         ProgressView()
                     } else {
-                        Label("立即刷新", systemImage: "arrow.clockwise")
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(MailTheme.secondaryInk)
                     }
                 }
-                .disabled(isRefreshing)
+                .disabled(isRunning)
+                .accessibilityLabel("刷新 AI 速览")
+
+                Button {
+                    isServerSettingsPresented = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15.5, weight: .medium))
+                        .foregroundStyle(MailTheme.secondaryInk)
+                }
+                .accessibilityLabel("AI 速览设置")
             }
         }
-        .refreshable {
-            await loadOnline()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            classicGlanceBottomBar
         }
-        .task {
-            response = try? app.database.fetchGlanceCache()
-            await loadOnline()
+        .refreshable {
+            await app.syncEngine.refreshGlanceStateOnly()
+        }
+        .onAppear {
+            if !app.isScreenshotDemo {
+                Task { await app.syncEngine.refreshGlanceStateOnly() }
+            }
+        }
+        .task(id: shouldPollRunning) {
+            guard shouldPollRunning else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2500))
+                if Task.isCancelled { break }
+                await app.syncEngine.refreshGlanceStateOnly()
+            }
+        }
+        .sheet(isPresented: $isServerSettingsPresented, onDismiss: {
+            if !app.isScreenshotDemo {
+                Task { await app.syncEngine.refreshGlanceStateOnly() }
+            }
+        }) {
+            NavigationStack {
+                ServerSettingsView()
+            }
+            .tint(MailTheme.accent)
         }
     }
 
-    // MARK: - Banners & Placeholders
+    // MARK: - Controls & Notices
 
-    private func errorBanner(_ message: String) -> some View {
+    private var controlsHeader: some View {
+        let presets = GlancePresentation.windowPresets(
+            effectiveHours: effectiveHours,
+            configHours: response?.config.windowHours
+        )
+
+        return VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(presets, id: \.self) { hours in
+                        let isSelected = effectiveHours == hours
+                        Button {
+                            guard !isRunning, hours != effectiveHours else { return }
+                            Task { await refreshOnline(windowHours: hours) }
+                        } label: {
+                            Text(GlancePresentation.shortRangeLabel(hours: hours))
+                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                .monospacedDigit()
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    isSelected ? MailTheme.ink : MailTheme.surface,
+                                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                                        .stroke(isSelected ? Color.clear : MailTheme.divider, lineWidth: 1)
+                                )
+                                .foregroundStyle(isSelected ? MailTheme.surface : MailTheme.secondaryInk)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isRunning)
+                    }
+                }
+                .opacity(isRunning ? 0.65 : 1)
+            }
+
+            if let state = response?.state {
+                HStack(spacing: 6) {
+                    if isRunning {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("整理中…")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(MailTheme.digestPurple)
+                    } else if let succeededAt = state.lastSucceededAt {
+                        Text("\(DateFormatting.shortListTimestamp(succeededAt)) 更新")
+                            .font(.system(size: 12))
+                            .monospacedDigit()
+                            .foregroundStyle(MailTheme.tertiaryInk)
+                        if state.sourceCount > 0 {
+                            Text("· 已扫描 \(state.sourceCount) 封未读")
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(MailTheme.tertiaryInk)
+                        }
+                    } else {
+                        Text("\(GlancePresentation.rangeLabel(hours: state.windowHours)) · 上限 \(state.windowMaxMessages) 封")
+                            .font(.system(size: 12))
+                            .foregroundStyle(MailTheme.tertiaryInk)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusNoticeSection: some View {
+        if let response, !response.config.enabled {
+            HStack(spacing: 8) {
+                Image(systemName: "pause.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(MailTheme.warnFg)
+                Text("收到新邮件自动更新已暂停，仍可手动刷新或切换时间范围。")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(MailTheme.warnFg)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                MailTheme.warnBg,
+                in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+            )
+        }
+
+        if let loadErr = app.syncEngine.glanceError, !loadErr.isEmpty {
+            errorBanner(title: "读取 AI 速览失败", detail: loadErr) {
+                Task { await app.syncEngine.refreshGlanceStateOnly() }
+            }
+        } else if !isRunning, let state = response?.state, state.status == .error {
+            let desc = (state.lastError?.isEmpty == false) ? (state.lastError ?? "") : "未知错误"
+            errorBanner(title: "本次 AI 汇总出错", detail: desc) {
+                Task { await refreshOnline(windowHours: effectiveHours) }
+            }
+        }
+    }
+
+    private func errorBanner(title: String, detail: String, onRetry: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 14))
                 .foregroundStyle(MailTheme.dangerRed)
-            Text(message)
-                .font(.system(size: 13))
-                .foregroundStyle(MailTheme.dangerRed)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(MailTheme.dangerRed)
+                Text(detail)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(MailTheme.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            Button("重试", action: onRetry)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(MailTheme.accent)
+                .buttonStyle(.plain)
         }
         .padding(12)
         .background(
@@ -98,50 +253,177 @@ struct GlanceView: View {
         )
     }
 
-    private var disabledNoticeCard: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pause.circle.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(MailTheme.warnFg)
-            Text("自动 AI 速览刷新已暂停，你仍可点击右上角手动立即总结。")
-                .font(.system(size: 12.5))
-                .foregroundStyle(MailTheme.warnFg)
-                .fixedSize(horizontal: false, vertical: true)
+    // MARK: - Main Content
+
+    @ViewBuilder
+    private func mainContentSection(_ res: V1GlanceResponse, proxy: ScrollViewProxy) -> some View {
+        let counts = GlancePresentation.summaryCounts(for: res.state.report)
+        let hasReport = res.state.sourceCount > 0 && counts.hasReportSections && res.state.report != nil
+        let hasTodos = !res.todos.isEmpty
+        let openTodosCount = GlancePresentation.openTodosCount(in: res)
+
+        GlanceSummaryBanner(
+            state: res.state,
+            openTodosCount: openTodosCount,
+            showTodosJump: horizontalSizeClass == .compact && hasReport && hasTodos
+        ) { anchor in
+            jump(to: anchor, proxy: proxy)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+
+        if hasReport && hasTodos {
+            if horizontalSizeClass == .compact {
+                mobileTabSwitcher(openTodosCount: openTodosCount)
+                if mobileTab == .report, let report = res.state.report {
+                    reportView(report, sources: res.sources)
+                } else {
+                    todoView(res.todos, sources: res.sources)
+                }
+            } else {
+                HStack(alignment: .top, spacing: 14) {
+                    if let report = res.state.report {
+                        reportView(report, sources: res.sources)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .layoutPriority(1)
+                    }
+                    todoView(res.todos, sources: res.sources)
+                        .frame(minWidth: 280, maxWidth: 350, alignment: .topLeading)
+                }
+            }
+        } else if hasReport, let report = res.state.report {
+            reportView(report, sources: res.sources)
+        } else if hasTodos {
+            todoView(res.todos, sources: res.sources)
+        } else if isRunning {
+            runningPlaceholderCard
+        } else if res.state.status == .idle {
+            idlePlaceholderCard(windowHours: res.config.windowHours)
+        } else if res.state.status == .ready && res.state.sourceCount == 0 {
+            allClearCard(windowHours: res.state.windowHours)
+        }
+    }
+
+    private func mobileTabSwitcher(openTodosCount: Int) -> some View {
+        HStack(spacing: 4) {
+            mobileTabButton(
+                title: "速览",
+                isSelected: mobileTab == .report
+            ) {
+                mobileTab = .report
+            }
+            mobileTabButton(
+                title: "待办 (\(openTodosCount))",
+                isSelected: mobileTab == .todos
+            ) {
+                mobileTab = .todos
+            }
+        }
+        .padding(3)
         .background(
-            MailTheme.warnBg,
-            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
+            MailTheme.subtleSurface,
+            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control + 2, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MailTheme.Radius.control + 2, style: .continuous)
+                .stroke(MailTheme.divider, lineWidth: 1)
         )
     }
 
-    private var generatingPlaceholderCard: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-            Text("AI 正在整理未读来信与待办，请稍候下拉刷新…")
-                .font(.system(size: 13.5))
+    private func mobileTabButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? MailTheme.ink : MailTheme.secondaryInk)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+                .background(
+                    isSelected ? MailTheme.surface : Color.clear,
+                    in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func reportView(_ report: V1GlanceReportDTO, sources: [String: V1GlanceSourcePreviewDTO]) -> some View {
+        GlanceReportSections(
+            report: report,
+            sources: sources,
+            isLowExpanded: $isLowExpanded,
+            isBatchPending: isBatchPending,
+            onOpenMessageId: onOpenMessageId,
+            onCopiedText: { app.showToast($0) },
+            onOTPCopied: { otp, singleMessageId in
+                handleOTPCopied(otp: otp, singleMessageId: singleMessageId)
+            },
+            onBatchAction: { ids, op in
+                let toastText = (op == .archive) ? "已归档 \(ids.count) 封邮件" : "已将 \(ids.count) 封邮件标为已读"
+                Task { await runBatch(ids: ids, op: op, successToast: toastText) }
+            }
+        )
+    }
+
+    private func todoView(_ todos: [V1GlanceTodoDTO], sources: [String: V1GlanceSourcePreviewDTO]) -> some View {
+        GlanceTodoSection(
+            todos: todos,
+            sources: sources,
+            updatingTodoId: updatingTodoId,
+            showClosed: $showClosedTodos,
+            onPatchTodo: { todo, status, markRead in
+                Task { await patchTodo(todo, status: status, markMessagesRead: markRead) }
+            },
+            onOpenMessageId: onOpenMessageId
+        )
+    }
+
+    // MARK: - Placeholders
+
+    private var loadingPlaceholderCard: some View {
+        ProgressView("正在加载 AI 速览…")
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 56)
+            .mailCard(padding: 16)
+    }
+
+    private var emptyFallbackCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(MailTheme.tertiaryInk)
+            Text("暂无速览缓存，下拉或点击右上角重试")
+                .font(.system(size: 14))
                 .foregroundStyle(MailTheme.secondaryInk)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
-        .mailCard(padding: 0)
+        .padding(.vertical, 48)
+        .mailCard(padding: 16)
     }
 
-    private var idlePlaceholderCard: some View {
+    private var runningPlaceholderCard: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text("正在整理近期未读邮件与待办…")
+                .font(.system(size: 14))
+                .foregroundStyle(MailTheme.secondaryInk)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
+        .mailCard(padding: 16)
+    }
+
+    private func idlePlaceholderCard(windowHours: Int) -> some View {
         VStack(spacing: 10) {
             Image(systemName: "sparkles")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(MailTheme.digestPurple)
-            Text("尚未生成 AI 速览")
-                .font(.system(size: 15, weight: .semibold))
+            Text("暂未生成速览")
+                .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(MailTheme.ink)
-            Text("点击右上角刷新或下方按钮，立即分析最近未读邮件并提取重点与待办。")
+            Text("分析最近未读来信，自动提取需要跟进的重点邮件与待办事项。")
                 .font(.system(size: 13))
                 .foregroundStyle(MailTheme.secondaryInk)
                 .multilineTextAlignment(.center)
-            Button("立即生成速览") {
-                Task { await refreshOnline(windowHours: response?.config.windowHours) }
+            Button("开始整理") {
+                Task { await refreshOnline(windowHours: windowHours) }
             }
             .buttonStyle(.borderedProminent)
             .tint(MailTheme.accent)
@@ -151,691 +433,114 @@ struct GlanceView: View {
         .mailCard(padding: 24)
     }
 
-    private var emptyPlaceholderCard: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 26, weight: .light))
-                .foregroundStyle(MailTheme.tertiaryInk)
-            Text("暂无速览缓存，下拉可从服务端加载")
-                .font(.system(size: 14))
-                .foregroundStyle(MailTheme.secondaryInk)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 48)
-    }
-
-    // MARK: - Summary Card
-
-    private func summaryCard(_ res: V1GlanceResponse) -> some View {
-        let state = res.state
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        statusPill(state.status)
-                        Text("最近 \(state.windowHours) 小时 · 上限 \(state.windowMaxMessages) 封")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MailTheme.secondaryInk)
-                    }
-                    Text("更新于 \(DateFormatting.shortListTimestamp(state.updatedAt)) · \(state.triggerReason.displayName)")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(MailTheme.tertiaryInk)
-                }
-                Spacer()
-                Image(systemName: "sparkles")
-                    .font(.system(size: 22))
-                    .foregroundStyle(MailTheme.digestPurple)
-            }
-
-            if let overview = state.report?.overview, !overview.isEmpty {
-                Text(overview)
-                    .font(.system(size: 14.5))
-                    .foregroundStyle(MailTheme.ink)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let lastError = state.lastError, !lastError.isEmpty {
-                Text("上次生成失败：\(lastError)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(MailTheme.dangerRed)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(MailTheme.divider)
-                    .frame(height: 0.5)
-
-                HStack(spacing: 0) {
-                    metricCell(title: "未读扫描", value: state.sourceCount, color: MailTheme.ink)
-                    Rectangle()
-                        .fill(MailTheme.divider)
-                        .frame(width: 0.5, height: 34)
-                    metricCell(title: "焦点直达", value: state.focusCount, color: MailTheme.accent)
-                    Rectangle()
-                        .fill(MailTheme.divider)
-                        .frame(width: 0.5, height: 34)
-                    metricCell(title: "普通收件", value: state.normalCount, color: MailTheme.digestPurple)
-                }
-                .padding(.vertical, 10)
-
-                Rectangle()
-                    .fill(MailTheme.divider)
-                    .frame(height: 0.5)
-            }
-
-            windowSwitcherRow(activeHours: state.windowHours)
-        }
-        .mailCard(padding: MailTheme.Spacing.cardPad)
-    }
-
-    private func windowSwitcherRow(activeHours: Int) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                Text("窗口")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(MailTheme.secondaryInk)
-                    .padding(.trailing, 2)
-
-                ForEach(quickWindows, id: \.self) { hours in
-                    let isSelected = activeHours == hours
-                    Button("\(hours) 小时") {
-                        Task { await refreshOnline(windowHours: hours) }
-                    }
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    .monospacedDigit()
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        isSelected ? MailTheme.ink : MailTheme.subtleSurface,
-                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                            .stroke(isSelected ? Color.clear : MailTheme.divider, lineWidth: 1)
-                    )
-                    .foregroundStyle(isSelected ? MailTheme.surface : MailTheme.secondaryInk)
-                    .buttonStyle(.plain)
-                    .disabled(isRefreshing)
-                }
-            }
-        }
-    }
-
-    private func statusPill(_ status: GlanceStatus) -> some View {
-        let fg: Color
-        let bg: Color
-        switch status {
-        case .ready:
-            fg = MailTheme.successGreen
-            bg = MailTheme.successBg
-        case .running:
-            fg = MailTheme.accent
-            bg = MailTheme.accentSoft
-        case .error:
-            fg = MailTheme.dangerRed
-            bg = MailTheme.urgentBg
-        case .idle:
-            fg = MailTheme.secondaryInk
-            bg = MailTheme.subtleSurface
-        }
-        return Text(status.displayName)
-            .font(.system(size: 11, weight: .bold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(bg, in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous))
-            .foregroundStyle(fg)
-    }
-
-    private func metricCell(title: String, value: Int, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(MailTheme.secondaryInk)
-            Text("\(value)")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(color)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-    }
-
-    // MARK: - Todos Section
-
-    @ViewBuilder
-    private func todosSection(_ res: V1GlanceResponse) -> some View {
-        let openTodos = res.todos.filter { $0.status == .open }
-        let closedTodos = res.todos.filter { $0.status != .open }
-
-        if !openTodos.isEmpty || !closedTodos.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("待办清单（\(openTodos.count)）", systemImage: "checklist")
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundStyle(MailTheme.ink)
-                    Spacer()
-                }
-                .padding(.horizontal, 2)
-
-                if openTodos.isEmpty {
-                    Text("当前没有待处理的待办事项。")
-                        .font(.system(size: 13))
-                        .foregroundStyle(MailTheme.secondaryInk)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .mailCard(padding: 14)
-                } else {
-                    ForEach(openTodos) { todo in
-                        openTodoCard(todo, sourcesMap: res.sources)
-                    }
-                }
-
-                if !closedTodos.isEmpty {
-                    DisclosureGroup("已处理待办（\(closedTodos.count)）", isExpanded: $showClosedTodos) {
-                        VStack(spacing: 8) {
-                            ForEach(closedTodos) { todo in
-                                closedTodoRow(todo)
-                            }
-                        }
-                        .padding(.top, 8)
-                    }
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(MailTheme.secondaryInk)
-                    .mailCard(padding: 12)
-                }
-            }
-        }
-    }
-
-    private func openTodoCard(
-        _ todo: V1GlanceTodoDTO,
-        sourcesMap: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        let isBusy = updatingTodoId == todo.id
-        let isHigh = todo.priority == .high
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 6) {
-                Text(isHigh ? "高优先" : "普通")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        isHigh ? MailTheme.urgentBg : MailTheme.warnBg,
-                        in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
-                    )
-                    .foregroundStyle(isHigh ? MailTheme.urgentFg : MailTheme.warnFg)
-
-                if let dueAt = todo.dueAt, !dueAt.isEmpty {
-                    Label(dueAt, systemImage: "calendar")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(MailTheme.flagOrange)
-                        .lineLimit(1)
-                }
-                Spacer()
-                if isBusy {
-                    ProgressView()
-                }
-            }
-
-            Text(todo.title)
+    private func allClearCard(windowHours: Int) -> some View {
+        VStack(spacing: 9) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 28))
+                .foregroundStyle(MailTheme.successGreen)
+            Text("\(GlancePresentation.rangeLabel(hours: windowHours))没有未读邮件")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(MailTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !todo.detail.isEmpty {
-                Text(todo.detail)
-                    .font(.system(size: 13))
-                    .foregroundStyle(MailTheme.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            sourcePreviewLinks(
-                messageIds: todo.sourceMessageIds,
-                inlineSources: todo.sources,
-                sourcesMap: sourcesMap
-            )
-
-            HStack(spacing: 8) {
-                Button {
-                    Task { await patchTodo(todo, status: .done, markMessagesRead: true) }
-                } label: {
-                    Label("完成并标为已读", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            MailTheme.accentSoft,
-                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                        )
-                        .foregroundStyle(MailTheme.accent)
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
-
-                Button {
-                    Task { await patchTodo(todo, status: .done, markMessagesRead: false) }
-                } label: {
-                    Text("完成")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            MailTheme.subtleSurface,
-                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                                .stroke(MailTheme.divider, lineWidth: 1)
-                        )
-                        .foregroundStyle(MailTheme.ink)
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
-
-                Button {
-                    Task { await patchTodo(todo, status: .dismissed, markMessagesRead: false) }
-                } label: {
-                    Text("忽略")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            MailTheme.subtleSurface,
-                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                                .stroke(MailTheme.divider, lineWidth: 1)
-                        )
-                        .foregroundStyle(MailTheme.secondaryInk)
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
-
-                Spacer()
-            }
-            .padding(.top, 2)
         }
-        .mailCard(padding: 13)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
+        .mailCard(padding: 16)
     }
 
-    private func closedTodoRow(_ todo: V1GlanceTodoDTO) -> some View {
-        let isBusy = updatingTodoId == todo.id
-        return HStack(spacing: 10) {
-            Image(systemName: todo.status == .done ? "checkmark.circle.fill" : "minus.circle")
-                .font(.system(size: 15))
-                .foregroundStyle(todo.status == .done ? MailTheme.successGreen : MailTheme.tertiaryInk)
+    // MARK: - Bottom Bar
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(todo.title)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(MailTheme.secondaryInk)
-                    .strikethrough(todo.status == .done)
-                    .lineLimit(2)
-                if let firstId = todo.sourceMessageIds.first {
-                    Button("查看原邮件") {
-                        onOpenMessageId(firstId)
+    private var classicGlanceBottomBar: some View {
+        HStack {
+            if let onOpenFocusInbox {
+                Button(action: onOpenFocusInbox) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "tray.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("焦点收件")
+                            .font(.system(size: 13, weight: .semibold))
+                        if app.syncEngine.counts.focusUnread > 0 {
+                            Text("\(app.syncEngine.counts.focusUnread)")
+                                .font(.system(size: 11, weight: .bold))
+                                .monospacedDigit()
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(MailTheme.accentSoft, in: Capsule())
+                        }
                     }
-                    .font(.system(size: 11.5))
                     .foregroundStyle(MailTheme.accent)
-                    .buttonStyle(.plain)
+                }
+            } else {
+                Color.clear
+                    .frame(width: 24, height: 20)
+            }
+
+            Spacer()
+
+            VStack(spacing: 1) {
+                if isRunning {
+                    Text("AI 正在整理速览…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(MailTheme.digestPurple)
+                } else if let synced = response?.state.lastSucceededAt ?? response?.state.updatedAt {
+                    Text("更新于 \(DateFormatting.shortListTimestamp(synced))")
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(MailTheme.secondaryInk)
+                } else {
+                    Text("下拉刷新速览")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(MailTheme.secondaryInk)
+                }
+
+                if app.syncEngine.openGlanceTodosCount > 0 {
+                    Text("\(app.syncEngine.openGlanceTodosCount) 项待办未处理")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(MailTheme.tertiaryInk)
                 }
             }
 
             Spacer()
 
-            Button("恢复") {
-                Task { await patchTodo(todo, status: .open, markMessagesRead: false) }
-            }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(MailTheme.accent)
-            .buttonStyle(.plain)
-            .disabled(isBusy)
-        }
-        .padding(.vertical, 4)
-    }
-
-    // MARK: - Report Sections
-
-    @ViewBuilder
-    private func importantSection(
-        _ items: [V1GlanceImportantItemDTO],
-        sources: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("重点关注（\(items.count)）", systemImage: "exclamationmark.circle.fill")
-                    .font(.system(size: 14.5, weight: .bold))
-                    .foregroundStyle(MailTheme.ink)
-                    .padding(.horizontal, 2)
-
-                ForEach(items) { item in
-                    importantItemCard(item, sourcesMap: sources)
-                }
-            }
-        }
-    }
-
-    private func importantItemCard(
-        _ item: V1GlanceImportantItemDTO,
-        sourcesMap: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        let badgeColors: (fg: Color, bg: Color) = {
-            switch item.urgency {
-            case .urgent: return (MailTheme.urgentFg, MailTheme.urgentBg)
-            case .action: return (MailTheme.warnFg, MailTheme.warnBg)
-            case .info: return (MailTheme.accent, MailTheme.accentSoft)
-            }
-        }()
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text(item.urgency.displayName)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(badgeColors.bg, in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous))
-                    .foregroundStyle(badgeColors.fg)
-
-                if !item.tag.isEmpty {
-                    Text(item.tag)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(MailTheme.subtleSurface, in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous)
-                                .stroke(MailTheme.divider, lineWidth: 1)
-                        )
-                        .foregroundStyle(MailTheme.secondaryInk)
-                }
-
-                Spacer()
-
-                if !item.senderSummary.isEmpty {
-                    Text(item.senderSummary)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(MailTheme.tertiaryInk)
-                        .lineLimit(1)
-                }
-            }
-
-            Text(item.title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(MailTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !item.summary.isEmpty {
-                Text(item.summary)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(MailTheme.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !item.keyInfo.isEmpty {
-                KeyInfoBadgesView(
-                    keyInfo: item.keyInfo,
-                    compact: true,
-                    onCopied: { app.showToast($0) }
-                )
-            }
-
-            sourcePreviewLinks(messageIds: item.messageIds, inlineSources: [], sourcesMap: sourcesMap)
-        }
-        .mailCard(padding: 13)
-    }
-
-    @ViewBuilder
-    private func normalSection(
-        _ items: [V1GlanceNormalItemDTO],
-        sources: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("常规来信（\(items.count)）", systemImage: "tray")
-                    .font(.system(size: 14.5, weight: .bold))
-                    .foregroundStyle(MailTheme.ink)
-                    .padding(.horizontal, 2)
-
-                ForEach(items) { item in
-                    normalItemCard(item, sourcesMap: sources)
-                }
-            }
-        }
-    }
-
-    private func normalItemCard(
-        _ item: V1GlanceNormalItemDTO,
-        sourcesMap: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        let catColor = MailTheme.color(for: item.category)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Text(item.category.displayName)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(catColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    .foregroundStyle(catColor)
-
-                Spacer()
-
-                if !item.senderSummary.isEmpty {
-                    Text(item.senderSummary)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(MailTheme.tertiaryInk)
-                        .lineLimit(1)
-                }
-            }
-
-            Text(item.title)
-                .font(.system(size: 14.5, weight: .semibold))
-                .foregroundStyle(MailTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !item.summary.isEmpty {
-                Text(item.summary)
-                    .font(.system(size: 13))
-                    .foregroundStyle(MailTheme.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !item.keyInfo.isEmpty {
-                KeyInfoBadgesView(
-                    keyInfo: item.keyInfo,
-                    compact: true,
-                    onCopied: { app.showToast($0) }
-                )
-            }
-
-            sourcePreviewLinks(messageIds: item.messageIds, inlineSources: [], sourcesMap: sourcesMap)
-        }
-        .mailCard(padding: 13)
-    }
-
-    @ViewBuilder
-    private func lowPrioritySection(
-        _ groups: [V1GlanceLowPriorityGroupDTO],
-        sources: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        if !groups.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("低优折叠（\(groups.reduce(0) { $0 + $1.count })）", systemImage: "rectangle.stack")
-                    .font(.system(size: 14.5, weight: .bold))
-                    .foregroundStyle(MailTheme.secondaryInk)
-                    .padding(.horizontal, 2)
-
-                ForEach(groups) { group in
-                    lowPriorityCard(group, sourcesMap: sources)
-                }
-            }
-        }
-    }
-
-    private func lowPriorityCard(
-        _ group: V1GlanceLowPriorityGroupDTO,
-        sourcesMap: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        let isExpanded = expandedLowGroups.contains(group.id)
-        let catColor = MailTheme.color(for: group.category)
-
-        return VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    if isExpanded {
-                        expandedLowGroups.remove(group.id)
-                    } else {
-                        expandedLowGroups.insert(group.id)
-                    }
-                }
+                app.presentNewCompose()
             } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Text(group.label)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(catColor.opacity(0.14), in: RoundedRectangle(cornerRadius: MailTheme.Radius.compactBadge, style: .continuous))
-                            .foregroundStyle(catColor)
-                        Text("\(group.count) 封")
-                            .font(.system(size: 12, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(MailTheme.secondaryInk)
-                        Spacer()
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(MailTheme.tertiaryInk)
-                    }
-
-                    if !group.summary.isEmpty {
-                        Text(group.summary)
-                            .font(.system(size: 13))
-                            .foregroundStyle(MailTheme.secondaryInk)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-                .padding(13)
-            }
-            .buttonStyle(.plain)
-
-            if isExpanded {
-                Divider()
-                    .overlay(MailTheme.divider)
-                sourcePreviewLinks(messageIds: group.messageIds, inlineSources: [], sourcesMap: sourcesMap)
-                    .padding(13)
-            }
-        }
-        .background(
-            MailTheme.surface,
-            in: RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MailTheme.Radius.card, style: .continuous)
-                .stroke(MailTheme.divider, lineWidth: 1)
-        )
-    }
-
-    @ViewBuilder
-    private func sourcePreviewLinks(
-        messageIds: [String],
-        inlineSources: [V1GlanceSourcePreviewDTO],
-        sourcesMap: [String: V1GlanceSourcePreviewDTO]
-    ) -> some View {
-        let resolved: [V1GlanceSourcePreviewDTO] = {
-            if !inlineSources.isEmpty { return inlineSources }
-            return messageIds.compactMap { sourcesMap[$0] }
-        }()
-
-        if !resolved.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(resolved) { src in
-                    Button {
-                        onOpenMessageId(src.id)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(src.isRead ? Color.clear : MailTheme.unreadBlue)
-                                .frame(width: 6, height: 6)
-                            Text(src.senderDisplayName)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(MailTheme.ink)
-                                .lineLimit(1)
-                            Text(src.subject.isEmpty ? "（无主题）" : src.subject)
-                                .font(.system(size: 12))
-                                .foregroundStyle(MailTheme.secondaryInk)
-                                .lineLimit(1)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(MailTheme.tertiaryInk)
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(
-                            MailTheme.subtleSurface,
-                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MailTheme.Radius.control, style: .continuous)
-                                .stroke(MailTheme.divider, lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        } else if !messageIds.isEmpty {
-            HStack(spacing: 6) {
-                ForEach(messageIds, id: \.self) { id in
-                    Button("打开关联邮件") {
-                        onOpenMessageId(id)
-                    }
-                    .font(.system(size: 12, weight: .medium))
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 17.5, weight: .medium))
                     .foregroundStyle(MailTheme.accent)
-                    .buttonStyle(.plain)
-                }
             }
         }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .mailBottomBarChrome()
     }
 
     // MARK: - Actions
 
-    private func loadOnline() async {
-        guard app.session.isAuthenticated else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            let res = try await app.session.client.fetchGlance()
-            response = res
-            app.syncEngine.updateCachedGlance(res)
-        } catch {
-            if let apiErr = error as? MailAPIError, apiErr.isSessionEnded {
-                app.session.handleSessionInvalidated(message: apiErr.localizedDescription)
-            }
-            if response == nil {
-                errorMessage = error.localizedDescription
-            } else {
-                app.showToast(error.localizedDescription, isError: true)
+    private func jump(to anchor: GlanceSectionAnchor, proxy: ScrollViewProxy) {
+        if anchor == .low {
+            isLowExpanded = true
+        }
+        if horizontalSizeClass == .compact {
+            mobileTab = (anchor == .todos) ? .todos : .report
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                proxy.scrollTo(anchor, anchor: .top)
             }
         }
     }
 
     private func refreshOnline(windowHours: Int?) async {
-        guard app.session.isAuthenticated, !isRefreshing else { return }
-        isRefreshing = true
-        errorMessage = nil
-        defer { isRefreshing = false }
+        guard app.session.isAuthenticated, !isRunning else { return }
+        if let windowHours {
+            pendingHours = windowHours
+        }
+        defer { pendingHours = nil }
         do {
-            let res = try await app.session.client.refreshGlance(windowHours: windowHours)
-            response = res
-            app.syncEngine.updateCachedGlance(res)
-            app.showToast("AI 速览已更新")
+            _ = try await app.syncEngine.triggerGlanceRefresh(windowHours: windowHours)
+            app.showToast("已更新 AI 速览")
         } catch {
-            if let apiErr = error as? MailAPIError, apiErr.isSessionEnded {
-                app.session.handleSessionInvalidated(message: apiErr.localizedDescription)
-            }
             app.showToast("刷新失败：\(error.localizedDescription)", isError: true)
         }
     }
@@ -845,37 +550,66 @@ struct GlanceView: View {
         status: GlanceTodoStatus,
         markMessagesRead: Bool
     ) async {
+        guard updatingTodoId == nil else { return }
         updatingTodoId = todo.id
         defer { updatingTodoId = nil }
         do {
-            let res = try await app.session.client.patchGlanceTodo(
+            let res = try await app.syncEngine.patchGlanceTodo(
                 id: todo.id,
                 status: status,
                 markMessagesRead: markMessagesRead
             )
-            if let current = response {
-                let nextTodos = current.todos.map { $0.id == res.todo.id ? res.todo : $0 }
-                var nextSources = current.sources
-                for src in res.todo.sources {
-                    nextSources[src.id] = src
-                }
-                let updated = V1GlanceResponse(
-                    state: current.state,
-                    todos: nextTodos,
-                    sources: nextSources,
-                    config: current.config
-                )
-                response = updated
-                app.syncEngine.updateCachedGlance(updated)
-            }
             if res.markedReadCount > 0 {
                 app.showToast("已完成待办并标为已读（\(res.markedReadCount) 封）")
-                Task { await app.syncEngine.syncNow() }
+            } else if status == .done && !markMessagesRead {
+                let targetSources = res.todo.sources.isEmpty ? todo.sources : res.todo.sources
+                let unreadIds = targetSources.filter { !$0.isRead }.map(\.id)
+                if !unreadIds.isEmpty {
+                    app.showToast(
+                        "已完成待办",
+                        actionTitle: "标关联 \(unreadIds.count) 封已读"
+                    ) {
+                        Task {
+                            await runBatch(
+                                ids: unreadIds,
+                                op: .markRead,
+                                successToast: "已将关联邮件标为已读"
+                            )
+                        }
+                    }
+                } else {
+                    app.showToast("已完成待办")
+                }
+            } else if status == .dismissed {
+                app.showToast("已忽略待办")
             } else {
-                app.showToast("已更新待办状态")
+                app.showToast("已恢复待办")
             }
         } catch {
             app.showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    private func runBatch(ids: [String], op: BatchOp, successToast: String) async {
+        guard !ids.isEmpty, !isBatchPending else { return }
+        isBatchPending = true
+        defer { isBatchPending = false }
+        do {
+            let count = try await app.syncEngine.applyGlanceBatch(ids: ids, op: op)
+            if count > 0 {
+                app.showToast(successToast)
+            }
+        } catch {
+            app.showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    private func handleOTPCopied(otp: String, singleMessageId: String?) {
+        if let singleMessageId,
+           let msg = try? app.database.fetchMessage(id: singleMessageId) {
+            app.handleOTPCopied(code: otp, for: msg)
+        } else {
+            app.showToast("已复制验证码 \(otp)")
         }
     }
 }

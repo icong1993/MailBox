@@ -36,9 +36,24 @@ final class SyncEngine {
     private(set) var starredCount: Int = 0
     private(set) var draftsCount: Int = 0
     private(set) var openGlanceTodosCount: Int = 0
+    private(set) var glance: V1GlanceResponse? = nil
+    private(set) var isRefreshingGlance: Bool = false
+    private(set) var glanceError: String? = nil
     private(set) var threadCounts: [String: Int] = [:]
     /// 数据版本号：数据库写入后自增，触发列表轻量重查
     private(set) var dataRevision: Int = 0
+
+    var isGlanceRunning: Bool {
+        isRefreshingGlance || glance?.state.status == .running
+    }
+
+    var glanceImportantCount: Int {
+        glance?.state.report?.importantItems.count ?? 0
+    }
+
+    var glanceUnreadInWindow: Int {
+        glance?.state.sourceCount ?? 0
+    }
 
     private var networkWatcher: NetworkPathWatcher?
 
@@ -66,7 +81,9 @@ final class SyncEngine {
         }
         keyInfoUnreadCount = (try? database.fetchKeyInfoUnreadCount()) ?? 0
         starredCount = (try? database.fetchStarredCount()) ?? 0
-        openGlanceTodosCount = (try? database.fetchGlanceCache()?.todos.filter { $0.status == .open }.count) ?? 0
+        let cachedGlance = try? database.fetchGlanceCache()
+        glance = cachedGlance
+        openGlanceTodosCount = GlancePresentation.openTodosCount(in: cachedGlance)
         pendingMutationsCount = (try? database.pendingMutationsCount()) ?? 0
         threadCounts = (try? database.threadCountsMap()) ?? [:]
         dataRevision += 1
@@ -74,7 +91,129 @@ final class SyncEngine {
 
     func updateCachedGlance(_ response: V1GlanceResponse) {
         try? database.saveGlanceCache(response)
+        glanceError = nil
         reloadLocalMetrics()
+    }
+
+    func refreshGlanceStateOnly() async {
+        guard session.isAuthenticated else { return }
+        do {
+            let res = try await session.client.fetchGlance()
+            try? database.saveGlanceCache(res)
+            glanceError = nil
+            reloadLocalMetrics()
+        } catch let err as MailAPIError where err.isSessionEnded {
+            session.handleSessionInvalidated(message: err.localizedDescription)
+            glanceError = err.localizedDescription
+        } catch {
+            glanceError = error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    func triggerGlanceRefresh(windowHours: Int? = nil) async throws -> V1GlanceResponse {
+        if isRefreshingGlance, let existing = glance {
+            return existing
+        }
+        isRefreshingGlance = true
+        glanceError = nil
+        defer { isRefreshingGlance = false }
+
+        do {
+            let res = try await session.client.refreshGlance(windowHours: windowHours)
+            try? database.saveGlanceCache(res)
+            reloadLocalMetrics()
+            return res
+        } catch let err as MailAPIError where err.isSessionEnded {
+            session.handleSessionInvalidated(message: err.localizedDescription)
+            glanceError = err.localizedDescription
+            throw err
+        } catch {
+            glanceError = error.localizedDescription
+            throw err
+        }
+    }
+
+    func patchGlanceTodo(
+        id: String,
+        status: GlanceTodoStatus,
+        markMessagesRead: Bool
+    ) async throws -> V1PatchGlanceTodoResponse {
+        do {
+            let res = try await session.client.patchGlanceTodo(
+                id: id,
+                status: status,
+                markMessagesRead: markMessagesRead
+            )
+            if let current = glance {
+                let nextTodos = current.todos.map { $0.id == res.todo.id ? res.todo : $0 }
+                var nextSources = current.sources
+                for src in res.todo.sources {
+                    nextSources[src.id] = src
+                }
+                let updated = V1GlanceResponse(
+                    state: current.state,
+                    todos: nextTodos,
+                    sources: nextSources,
+                    config: current.config
+                )
+                try? database.saveGlanceCache(updated)
+            }
+            if res.markedReadCount > 0 {
+                for msgId in res.todo.sourceMessageIds {
+                    if var localMsg = try? database.fetchMessage(id: msgId), !localMsg.isRead {
+                        localMsg.isRead = true
+                        try? database.upsertMessage(localMsg)
+                    }
+                }
+            }
+            glanceError = nil
+            reloadLocalMetrics()
+
+            if res.markedReadCount > 0 {
+                Task { [weak self] in
+                    await self?.syncNow()
+                }
+            } else {
+                Task { [weak self] in
+                    await self?.refreshGlanceStateOnly()
+                }
+            }
+            return res
+        } catch let err as MailAPIError where err.isSessionEnded {
+            session.handleSessionInvalidated(message: err.localizedDescription)
+            throw err
+        }
+    }
+
+    @discardableResult
+    func applyGlanceBatch(ids: [String], op: BatchOp) async throws -> Int {
+        var seen = Set<String>()
+        var uniqueIds: [String] = []
+        for id in ids where !id.isEmpty {
+            if seen.insert(id).inserted {
+                uniqueIds.append(id)
+            }
+        }
+        guard !uniqueIds.isEmpty else { return 0 }
+
+        try await performBatch(ids: uniqueIds, op: op)
+        if op == .delete && pendingMutationsCount == 0 && session.isAuthenticated {
+            await refreshGlanceStateOnly()
+        }
+        return uniqueIds.count
+    }
+
+    private func refreshGlanceIfAffected(messageIds: [String]) {
+        guard session.isAuthenticated, !messageIds.isEmpty, let current = glance else { return }
+        let affected = messageIds.contains { msgId in
+            current.sources[msgId] != nil
+                || current.todos.contains { $0.sourceMessageIds.contains(msgId) }
+        }
+        guard affected else { return }
+        Task { [weak self] in
+            await self?.refreshGlanceStateOnly()
+        }
     }
 
     @discardableResult
@@ -222,6 +361,7 @@ final class SyncEngine {
             }
             if let glance = try? await session.client.fetchGlance() {
                 try? database.saveGlanceCache(glance)
+                glanceError = nil
             }
             reloadLocalMetrics()
         } catch let err as MailAPIError where err.isSessionEnded {
@@ -252,6 +392,7 @@ final class SyncEngine {
                 try database.upsertMessage(MessageEntity(from: updated))
             }
             reloadLocalMetrics()
+            refreshGlanceIfAffected(messageIds: [msg.id])
         } catch let err as MailAPIError where err.isRetryableOfflineError {
             try? database.enqueuePendingMutation(
                 messageId: msg.id,
@@ -308,6 +449,7 @@ final class SyncEngine {
                 try database.upsertMessage(MessageEntity(from: updated))
             }
             reloadLocalMetrics()
+            refreshGlanceIfAffected(messageIds: [msg.id])
         } catch let err as MailAPIError where err.isRetryableOfflineError {
             if needRead {
                 try? database.enqueuePendingMutation(
@@ -417,6 +559,7 @@ final class SyncEngine {
                 try database.upsertMessage(MessageEntity(from: updated))
             }
             reloadLocalMetrics()
+            refreshGlanceIfAffected(messageIds: [msg.id])
         } catch let err as MailAPIError where err.isRetryableOfflineError {
             try? database.enqueuePendingMutation(
                 messageId: msg.id,
@@ -453,6 +596,7 @@ final class SyncEngine {
                 try database.upsertMessage(MessageEntity(from: updated))
             }
             reloadLocalMetrics()
+            refreshGlanceIfAffected(messageIds: [msg.id])
         } catch let err as MailAPIError where err.isRetryableOfflineError {
             try? database.enqueuePendingMutation(
                 messageId: msg.id,
@@ -478,6 +622,7 @@ final class SyncEngine {
         do {
             _ = try await session.client.deleteMessage(id: msg.id)
             try? database.clearPendingMutation(messageId: msg.id)
+            refreshGlanceIfAffected(messageIds: [msg.id])
         } catch let err as MailAPIError where err.isRetryableOfflineError {
             try? database.enqueuePendingMutation(
                 messageId: msg.id,

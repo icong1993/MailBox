@@ -1119,4 +1119,295 @@ final class MailBoxTests: XCTestCase {
         XCTAssertEqual(try db.pendingMutationsCount(), 0)
         #endif
     }
+
+    // MARK: - AI Glance Presentation & Strict DTO Tests
+
+    private func makeGlanceSource(
+        id: String,
+        subject: String = "Source Subject",
+        isRead: Bool = false
+    ) -> V1GlanceSourcePreviewDTO {
+        V1GlanceSourcePreviewDTO(
+            id: id,
+            subject: subject,
+            fromAddress: "sender@example.com",
+            fromName: "Sender",
+            receivedAt: "2026-12-12T02:00:00.000Z",
+            isRead: isRead,
+            action: .forward
+        )
+    }
+
+    private func makeGlanceTodo(
+        id: String,
+        status: GlanceTodoStatus = .open
+    ) -> V1GlanceTodoDTO {
+        V1GlanceTodoDTO(
+            id: id,
+            fingerprint: "fp-\(id)",
+            title: "Todo \(id)",
+            detail: "",
+            priority: .medium,
+            dueAt: nil,
+            status: status,
+            sourceMessageIds: ["m1"],
+            sourceThreadIds: ["t1"],
+            firstSeenAt: "2026-12-12T02:00:00.000Z",
+            lastSeenAt: "2026-12-12T02:00:00.000Z",
+            completedAt: nil,
+            updatedAt: "2026-12-12T02:00:00.000Z",
+            sources: []
+        )
+    }
+
+    private func makeGlanceState(
+        status: GlanceStatus = .ready,
+        windowHours: Int = 24,
+        sourceCount: Int = 2,
+        report: V1GlanceReportDTO? = nil
+    ) -> V1GlanceStateDTO {
+        V1GlanceStateDTO(
+            status: status,
+            windowHours: windowHours,
+            windowMaxMessages: 50,
+            windowStart: "2026-12-11T02:00:00.000Z",
+            windowEnd: "2026-12-12T02:00:00.000Z",
+            sourceCount: sourceCount,
+            focusCount: sourceCount,
+            normalCount: 0,
+            latestMessageAt: sourceCount > 0 ? "2026-12-12T01:30:00.000Z" : nil,
+            triggerReason: .manual,
+            triggerMessageId: nil,
+            report: report,
+            lastError: nil,
+            generation: 1,
+            updatedAt: "2026-12-12T02:00:00.000Z",
+            lastSucceededAt: "2026-12-12T02:00:00.000Z"
+        )
+    }
+
+    func testGlancePresentationFormattingAndWindowPresets() {
+        XCTAssertEqual(GlancePresentation.rangeLabel(hours: 24), "最近 24 小时")
+        XCTAssertEqual(GlancePresentation.rangeLabel(hours: 48), "最近 2 天")
+        XCTAssertEqual(GlancePresentation.rangeLabel(hours: 72), "最近 3 天")
+        XCTAssertEqual(GlancePresentation.rangeLabel(hours: 73), "最近 73 小时")
+        XCTAssertEqual(GlancePresentation.rangeLabel(hours: 168), "最近 7 天")
+
+        XCTAssertEqual(GlancePresentation.shortRangeLabel(hours: 24), "24 小时")
+        XCTAssertEqual(GlancePresentation.shortRangeLabel(hours: 72), "3 天")
+        XCTAssertEqual(GlancePresentation.shortRangeLabel(hours: 12), "12 小时")
+
+        XCTAssertEqual(
+            GlancePresentation.windowPresets(effectiveHours: 24, configHours: 24),
+            [24, 72, 168]
+        )
+        XCTAssertEqual(
+            GlancePresentation.windowPresets(effectiveHours: 12, configHours: 48),
+            [12, 24, 48, 72, 168]
+        )
+    }
+
+    func testGlanceSummaryBannerAndProjectionVisibility() {
+        let emptyReport = V1GlanceReportDTO(
+            overview: "   \n ",
+            importantItems: [],
+            normalItems: [],
+            lowPriorityGroups: []
+        )
+        XCTAssertNil(GlancePresentation.trimmedOverview(for: emptyReport))
+        XCTAssertFalse(
+            GlancePresentation.shouldShowSummaryBanner(
+                state: makeGlanceState(sourceCount: 3, report: emptyReport)
+            )
+        )
+
+        // 动态投影在邮件状态变更后会清空过时 overview，但仍保留分组计数入口
+        let projectedReport = V1GlanceReportDTO(
+            overview: "",
+            importantItems: [],
+            normalItems: [],
+            lowPriorityGroups: [
+                V1GlanceLowPriorityGroupDTO(
+                    category: .newsletter,
+                    label: "周刊",
+                    count: 2,
+                    summary: "2 封周刊",
+                    messageIds: ["m1", "m2", "m1"]
+                ),
+                V1GlanceLowPriorityGroupDTO(
+                    category: .newsletter,
+                    label: "订阅",
+                    count: 1,
+                    summary: "1 封订阅",
+                    messageIds: ["m3"]
+                ),
+            ]
+        )
+        XCTAssertNotEqual(projectedReport.lowPriorityGroups[0].id, projectedReport.lowPriorityGroups[1].id)
+        XCTAssertTrue(
+            GlancePresentation.shouldShowSummaryBanner(
+                state: makeGlanceState(sourceCount: 2, report: projectedReport)
+            )
+        )
+        XCTAssertFalse(
+            GlancePresentation.shouldShowSummaryBanner(
+                state: makeGlanceState(sourceCount: 0, report: projectedReport)
+            )
+        )
+
+        let counts = GlancePresentation.summaryCounts(for: projectedReport)
+        XCTAssertEqual(counts.low, 3)
+        XCTAssertTrue(counts.hasAnyPill)
+
+        let sources: [String: V1GlanceSourcePreviewDTO] = [
+            "m1": makeGlanceSource(id: "m1", isRead: true),
+            "m2": makeGlanceSource(id: "m2", isRead: false),
+        ]
+        XCTAssertEqual(
+            GlancePresentation.lowPriorityMessageIds(report: projectedReport, sources: sources),
+            ["m1", "m2"]
+        )
+        XCTAssertTrue(GlancePresentation.hasUnread(["m1", "m2"], sources: sources))
+        XCTAssertFalse(GlancePresentation.hasUnread(["m1", "missing"], sources: sources))
+    }
+
+    func testGlanceMiniBarModes() {
+        let enabledConfig = V1GlanceConfigDTO(enabled: true, windowHours: 24, maxMessages: 50)
+        let disabledConfig = V1GlanceConfigDTO(enabled: false, windowHours: 24, maxMessages: 50)
+
+        let importantReport = V1GlanceReportDTO(
+            overview: "今日有 1 封账单需处理",
+            importantItems: [
+                V1GlanceImportantItemDTO(
+                    id: "imp-1",
+                    title: "账单",
+                    summary: "请尽快核对",
+                    urgency: .urgent,
+                    tag: "紧急",
+                    messageIds: ["m1"],
+                    threadIds: ["t1"],
+                    senderSummary: "Billing",
+                    keyInfo: .empty
+                ),
+            ],
+            normalItems: [],
+            lowPriorityGroups: []
+        )
+
+        let runningRes = V1GlanceResponse(
+            state: makeGlanceState(status: .running, sourceCount: 0, report: nil),
+            todos: [],
+            sources: [:],
+            config: enabledConfig
+        )
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: runningRes, isRefreshing: false, fallbackUnreadCount: 0),
+            .running
+        )
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: nil, isRefreshing: true, fallbackUnreadCount: 0),
+            .running
+        )
+
+        let highlightsRes = V1GlanceResponse(
+            state: makeGlanceState(status: .ready, sourceCount: 3, report: importantReport),
+            todos: [makeGlanceTodo(id: "t1", status: .open), makeGlanceTodo(id: "t2", status: .done)],
+            sources: ["m1": makeGlanceSource(id: "m1")],
+            config: enabledConfig
+        )
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: highlightsRes, isRefreshing: false, fallbackUnreadCount: 3),
+            .highlights(importantCount: 1, openTodosCount: 1, overview: "今日有 1 封账单需处理")
+        )
+
+        let unreadOnlyRes = V1GlanceResponse(
+            state: makeGlanceState(status: .ready, windowHours: 72, sourceCount: 4, report: nil),
+            todos: [],
+            sources: [:],
+            config: enabledConfig
+        )
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: unreadOnlyRes, isRefreshing: false, fallbackUnreadCount: 4),
+            .unreadSummary(rangeLabel: "最近 3 天", sourceCount: 4, overview: nil)
+        )
+
+        let idleWithUnreadRes = V1GlanceResponse(
+            state: makeGlanceState(status: .idle, sourceCount: 0, report: nil),
+            todos: [],
+            sources: [:],
+            config: enabledConfig
+        )
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: idleWithUnreadRes, isRefreshing: false, fallbackUnreadCount: 5),
+            .readyToRun(unreadCount: 5)
+        )
+
+        let disabledEmptyRes = V1GlanceResponse(
+            state: makeGlanceState(status: .ready, sourceCount: 0, report: nil),
+            todos: [],
+            sources: [:],
+            config: disabledConfig
+        )
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: disabledEmptyRes, isRefreshing: false, fallbackUnreadCount: 2),
+            .hidden
+        )
+
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: nil, isRefreshing: false, fallbackUnreadCount: 2),
+            .readyToRun(unreadCount: 2)
+        )
+        XCTAssertEqual(
+            GlancePresentation.miniBarMode(response: nil, isRefreshing: false, fallbackUnreadCount: 0),
+            .hidden
+        )
+    }
+
+    func testGlanceStrictRequestEncodingAndLaunchDestinationPersistence() throws {
+        // 严格匹配后端 z.strictObject，nil 字段不输出 null 键
+        let emptyRefreshData = try JSONEncoder().encode(V1GlanceRefreshRequest(windowHours: nil))
+        let emptyRefreshObj = try XCTUnwrap(JSONSerialization.jsonObject(with: emptyRefreshData) as? [String: Any])
+        XCTAssertTrue(emptyRefreshObj.isEmpty)
+
+        let customRefreshData = try JSONEncoder().encode(V1GlanceRefreshRequest(windowHours: 72))
+        let customRefreshObj = try XCTUnwrap(JSONSerialization.jsonObject(with: customRefreshData) as? [String: Any])
+        XCTAssertEqual(customRefreshObj["windowHours"] as? Int, 72)
+
+        let patchWithoutMarkRead = try JSONEncoder().encode(
+            V1PatchGlanceTodoRequest(status: .done, markMessagesRead: nil)
+        )
+        let patchObj = try XCTUnwrap(JSONSerialization.jsonObject(with: patchWithoutMarkRead) as? [String: Any])
+        XCTAssertEqual(patchObj["status"] as? String, "done")
+        XCTAssertNil(patchObj["markMessagesRead"])
+
+        // 优先级显示文案对齐 Web 端
+        XCTAssertEqual(GlanceTodoPriority.high.displayName, "紧急")
+        XCTAssertEqual(GlanceTodoPriority.medium.displayName, "普通")
+
+        // LaunchDestination 持久化与 aiGlance 能力回退
+        let suiteName = "moe.cong.mailbox.tests.launch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertEqual(SessionManager.loadLaunchDestination(defaults: defaults), .glance)
+        SessionManager.saveLaunchDestination(.focus, defaults: defaults)
+        XCTAssertEqual(SessionManager.loadLaunchDestination(defaults: defaults), .focus)
+        SessionManager.saveLaunchDestination(.mailboxes, defaults: defaults)
+        XCTAssertEqual(SessionManager.loadLaunchDestination(defaults: defaults), .mailboxes)
+        defaults.set("invalid_dest", forKey: SessionManager.launchDestinationDefaultsKey)
+        XCTAssertEqual(SessionManager.loadLaunchDestination(defaults: defaults), .glance)
+
+        XCTAssertEqual(
+            GlancePresentation.effectiveLaunchDestination(preference: .glance, aiGlanceCapEnabled: false),
+            .focus
+        )
+        XCTAssertEqual(
+            GlancePresentation.effectiveLaunchDestination(preference: .glance, aiGlanceCapEnabled: true),
+            .glance
+        )
+        XCTAssertEqual(
+            GlancePresentation.effectiveLaunchDestination(preference: .mailboxes, aiGlanceCapEnabled: false),
+            .mailboxes
+        )
+    }
 }

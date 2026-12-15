@@ -365,3 +365,27 @@ struct MessageUrgencyState: Hashable, Sendable {
     let accentBar: MessageAccentBar
     let showsHighImportanceBadge: Bool
 }
+
+enum LaunchDestination: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case glance
+    case focus
+    case mailboxes
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .glance: return "AI 速览"
+        case .focus: return "焦点收件箱"
+        case .mailboxes: return "邮箱总览"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .glance: return "打开 App 优先进入 AI 速览，快速掌握重点来信与待办"
+        case .focus: return "打开 App 直接进入焦点收件箱，顶部附带 AI 速览条"
+        case .mailboxes: return "打开 App 停留在邮箱总览，顶部展示 AI 速览摘要卡"
+        }
+    }
+}

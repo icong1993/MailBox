@@ -304,8 +304,8 @@ enum GlanceTodoPriority: String, Codable, Hashable, Sendable {
 
     var displayName: String {
         switch self {
-        case .high: return "高"
-        case .medium: return "中"
+        case .high: return "紧急"
+        case .medium: return "普通"
         }
     }
 }
@@ -379,7 +379,7 @@ struct V1GlanceLowPriorityGroupDTO: Codable, Hashable, Identifiable, Sendable {
     let summary: String
     let messageIds: [String]
 
-    var id: String { category.rawValue }
+    var id: String { "\(category.rawValue)-\(label)" }
 }
 
 struct V1GlanceReportDTO: Codable, Hashable, Sendable {
@@ -440,11 +440,35 @@ struct V1GlanceResponse: Codable, Hashable, Sendable {
 
 struct V1GlanceRefreshRequest: Encodable, Sendable {
     let windowHours: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case windowHours
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let windowHours {
+            try container.encode(windowHours, forKey: .windowHours)
+        }
+    }
 }
 
 struct V1PatchGlanceTodoRequest: Encodable, Sendable {
     let status: GlanceTodoStatus
     let markMessagesRead: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case markMessagesRead
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(status, forKey: .status)
+        if let markMessagesRead {
+            try container.encode(markMessagesRead, forKey: .markMessagesRead)
+        }
+    }
 }
 
 struct V1PatchGlanceTodoResponse: Codable, Sendable {

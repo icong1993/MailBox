@@ -7,6 +7,7 @@ struct MessageListView: View {
     let destination: MailboxDestination
     @Binding var selectedMessage: MessageEntity?
     var onOpenMessage: ((MessageEntity) -> Void)? = nil
+    var onOpenGlance: (() -> Void)? = nil
 
     @State private var messages: [MessageEntity] = []
     @State private var clockNow: Date = Date()
@@ -113,6 +114,8 @@ struct MessageListView: View {
 
     private var messageListContent: some View {
         List(selection: isEditing ? $multiSelectedIds : .constant(Set<String>())) {
+            glanceMiniBarRow
+
             categoryStrip
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
@@ -274,6 +277,42 @@ struct MessageListView: View {
             } label: {
                 Label("删除", systemImage: "trash")
             }
+        }
+    }
+
+    private var shouldShowGlanceMiniBar: Bool {
+        guard !isEditing,
+              onOpenGlance != nil,
+              senderFilterAddress == nil,
+              searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        switch destination {
+        case .view(.focus), .view(.inbox), .view(.all):
+            break
+        default:
+            return false
+        }
+        return GlancePresentation.miniBarMode(
+            response: app.syncEngine.glance,
+            isRefreshing: app.syncEngine.isGlanceRunning,
+            fallbackUnreadCount: app.syncEngine.counts.totalUnread
+        ) != .hidden
+    }
+
+    @ViewBuilder
+    private var glanceMiniBarRow: some View {
+        if shouldShowGlanceMiniBar, let onOpenGlance {
+            GlanceMiniBar(
+                glance: app.syncEngine.glance,
+                isRefreshing: app.syncEngine.isGlanceRunning,
+                fallbackUnreadCount: app.syncEngine.counts.totalUnread,
+                onOpenGlance: onOpenGlance
+            )
+            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 2, trailing: 14))
+            .listRowSeparator(.hidden)
+            .listRowBackground(MailTheme.canvas)
+            .selectionDisabled(true)
         }
     }
 

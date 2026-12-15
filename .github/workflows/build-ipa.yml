@@ -289,7 +289,7 @@ jobs:
           mkdir -p dist/screenshots
           for appearance in light dark; do
             xcrun simctl ui "$SIM_ID" appearance "$appearance"
-            for screen in pairing mailboxes list detail; do
+            for screen in pairing mailboxes glance list detail; do
               xcrun simctl terminate "$SIM_ID" moe.cong.mailbox >/dev/null 2>&1 || true
               sleep 1
               xcrun simctl launch "$SIM_ID" moe.cong.mailbox -UITEST_SCREENSHOT_MODE -UITEST_SCREEN "$screen"
@@ -320,7 +320,7 @@ jobs:
 
           ls -lh dist/screenshots
           PNG_COUNT=$(find dist/screenshots -maxdepth 1 -name '*.png' | wc -l | tr -d ' ')
-          test "$PNG_COUNT" -eq 8
+          test "$PNG_COUNT" -eq 10
 
       - name: Upload UI screenshots artifact
         if: ${{ inputs.capture_screenshots == true }}

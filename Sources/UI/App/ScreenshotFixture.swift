@@ -4,6 +4,7 @@ import Foundation
 enum ScreenshotScreen: String, CaseIterable {
     case pairing
     case mailboxes
+    case glance
     case list
     case detail
 }
@@ -240,6 +241,196 @@ enum ScreenshotFixture {
             ]
         )
         try? database.saveBodyCache(BodyCacheEntity(from: demoBody, now: now))
+
+        let demoSources: [String: V1GlanceSourcePreviewDTO] = [
+            "demo-msg-invoice": V1GlanceSourcePreviewDTO(
+                id: "demo-msg-invoice",
+                subject: "2026 年 12 月账单已出账（¥128.00）",
+                fromAddress: "billing@cloud.example.com",
+                fromName: "Cloud Billing",
+                receivedAt: ts2,
+                isRead: true,
+                action: .forward
+            ),
+            "demo-msg-personal": V1GlanceSourcePreviewDTO(
+                id: "demo-msg-personal",
+                subject: "Re: 周五版本发布与真机测试安排",
+                fromAddress: "alex.lin@example.org",
+                fromName: "Alex Lin",
+                receivedAt: ts3,
+                isRead: false,
+                action: .forward
+            ),
+            "demo-msg-shipping": V1GlanceSourcePreviewDTO(
+                id: "demo-msg-shipping",
+                subject: "您的快件已发出，预计明日上午送达",
+                fromAddress: "express@logistics.example.com",
+                fromName: "顺丰速运通知",
+                receivedAt: ts4,
+                isRead: true,
+                action: .forward
+            ),
+            "demo-msg-inbox": V1GlanceSourcePreviewDTO(
+                id: "demo-msg-inbox",
+                subject: "Issue #412: Swift Concurrency & SQLite WAL Best Practices",
+                fromAddress: "weekly@swiftbrief.example.com",
+                fromName: "Swift Weekly Brief",
+                receivedAt: ts5,
+                isRead: false,
+                action: .inbox
+            ),
+        ]
+
+        let demoGlance = V1GlanceResponse(
+            state: V1GlanceStateDTO(
+                status: .ready,
+                windowHours: 24,
+                windowMaxMessages: 50,
+                windowStart: DateFormatting.toISO8601(now.addingTimeInterval(-24 * 3600)),
+                windowEnd: DateFormatting.toISO8601(now),
+                sourceCount: 4,
+                focusCount: 3,
+                normalCount: 1,
+                latestMessageAt: ts1,
+                triggerReason: .email,
+                triggerMessageId: "demo-msg-personal",
+                report: V1GlanceReportDTO(
+                    overview: "最近 24 小时共有 2 项重点事项待跟进：Alex Lin 邀请周五 15:00 对齐真机测试清单，Cloud 12 月账单 ¥128.00 需在 12 月 20 日前确认扣款；另有物流通知与技术周刊可快速浏览。",
+                    importantItems: [
+                        V1GlanceImportantItemDTO(
+                            id: "demo-imp-1",
+                            title: "12 月云服务账单 ¥128.00 待核对扣款",
+                            summary: "Workers & R2 与 D1 本月计费共计 ¥128.00，请在 12 月 20 日前确认余额与电子发票。",
+                            urgency: .urgent,
+                            tag: "账单对账",
+                            messageIds: ["demo-msg-invoice"],
+                            threadIds: ["demo-thread-invoice"],
+                            senderSummary: "Cloud Billing",
+                            keyInfo: KeyInfo(
+                                verificationCode: nil,
+                                amount: "¥128.00",
+                                deadline: "12月20日",
+                                trackingNumber: nil
+                            )
+                        ),
+                        V1GlanceImportantItemDTO(
+                            id: "demo-imp-2",
+                            title: "对齐周五版本发布真机测试清单",
+                            summary: "Alex Lin 已整理最新版本测试范围，约下午三点同步边界条件与兼容性回归。",
+                            urgency: .action,
+                            tag: "日程沟通",
+                            messageIds: ["demo-msg-personal"],
+                            threadIds: ["demo-thread-personal"],
+                            senderSummary: "Alex Lin",
+                            keyInfo: KeyInfo(
+                                verificationCode: nil,
+                                amount: nil,
+                                deadline: "周五 15:00",
+                                trackingNumber: nil
+                            )
+                        ),
+                    ],
+                    normalItems: [
+                        V1GlanceNormalItemDTO(
+                            id: "demo-norm-1",
+                            title: "顺丰快件已揽收发往分拨中心",
+                            summary: "运单 SF1029384756102 预计明日上午 11:00 前送达。",
+                            category: .notification,
+                            messageIds: ["demo-msg-shipping"],
+                            senderSummary: "顺丰速运通知",
+                            keyInfo: KeyInfo(
+                                verificationCode: nil,
+                                amount: nil,
+                                deadline: nil,
+                                trackingNumber: "SF1029384756102"
+                            )
+                        ),
+                        V1GlanceNormalItemDTO(
+                            id: "demo-norm-2",
+                            title: "多封相关来信汇总",
+                            summary: "涵盖版本联调说明与云资源账单明细，点击可跳转对应原邮件。",
+                            category: .personal,
+                            messageIds: ["demo-msg-personal", "demo-msg-invoice"],
+                            senderSummary: "Alex Lin 等",
+                            keyInfo: .empty
+                        ),
+                    ],
+                    lowPriorityGroups: [
+                        V1GlanceLowPriorityGroupDTO(
+                            category: .newsletter,
+                            label: "技术周刊",
+                            count: 1,
+                            summary: "Swift Weekly Brief #412：Swift 并发隔离与 SQLite FTS5 优化实践。",
+                            messageIds: ["demo-msg-inbox"]
+                        ),
+                        V1GlanceLowPriorityGroupDTO(
+                            category: .promotion,
+                            label: "服务资讯",
+                            count: 1,
+                            summary: "物流与订阅动态可一键归档降噪。",
+                            messageIds: ["demo-msg-shipping"]
+                        ),
+                    ]
+                ),
+                lastError: nil,
+                generation: 3,
+                updatedAt: ts1,
+                lastSucceededAt: ts1
+            ),
+            todos: [
+                V1GlanceTodoDTO(
+                    id: "demo-todo-1",
+                    fingerprint: "demo-cloud-billing",
+                    title: "核对 12 月云服务账单 ¥128.00 扣款余额",
+                    detail: "检查自动扣款账户余额并留存 PDF 发票",
+                    priority: .high,
+                    dueAt: "12月20日",
+                    status: .open,
+                    sourceMessageIds: ["demo-msg-invoice"],
+                    sourceThreadIds: ["demo-thread-invoice"],
+                    firstSeenAt: ts2,
+                    lastSeenAt: ts2,
+                    completedAt: nil,
+                    updatedAt: ts2,
+                    sources: [demoSources["demo-msg-invoice"]!]
+                ),
+                V1GlanceTodoDTO(
+                    id: "demo-todo-2",
+                    fingerprint: "demo-release-sync",
+                    title: "与 Alex Lin 核对真机测试清单",
+                    detail: "确认边界条件与 iOS 兼容性测试结果",
+                    priority: .medium,
+                    dueAt: "周五 15:00",
+                    status: .open,
+                    sourceMessageIds: ["demo-msg-personal"],
+                    sourceThreadIds: ["demo-thread-personal"],
+                    firstSeenAt: ts3,
+                    lastSeenAt: ts3,
+                    completedAt: nil,
+                    updatedAt: ts3,
+                    sources: [demoSources["demo-msg-personal"]!]
+                ),
+                V1GlanceTodoDTO(
+                    id: "demo-todo-3",
+                    fingerprint: "demo-sf-tracking",
+                    title: "查看顺丰快件运单物流进度",
+                    detail: "单号 SF1029384756102",
+                    priority: .medium,
+                    dueAt: nil,
+                    status: .done,
+                    sourceMessageIds: ["demo-msg-shipping"],
+                    sourceThreadIds: ["demo-thread-shipping"],
+                    firstSeenAt: ts4,
+                    lastSeenAt: ts4,
+                    completedAt: ts1,
+                    updatedAt: ts1,
+                    sources: [demoSources["demo-msg-shipping"]!]
+                ),
+            ],
+            sources: demoSources,
+            config: V1GlanceConfigDTO(enabled: true, windowHours: 24, maxMessages: 50)
+        )
+        try? database.saveGlanceCache(demoGlance, now: now)
 
         return featured
     }

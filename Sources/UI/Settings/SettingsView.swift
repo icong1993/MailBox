@@ -42,6 +42,12 @@ struct SettingsView: View {
                 .listRowBackground(MailTheme.surface)
 
                 Section {
+                    Picker("启动默认打开", selection: $session.launchDestination) {
+                        ForEach(LaunchDestination.allCases) { dest in
+                            Text(dest.displayName).tag(dest)
+                        }
+                    }
+
                     Picker("撤销发送延迟", selection: $session.undoSendSeconds) {
                         Text("关闭").tag(0)
                         Text("5 秒").tag(5)
@@ -64,7 +70,7 @@ struct SettingsView: View {
                 } header: {
                     Text("交互与通知")
                 } footer: {
-                    Text(session.otpCopyAction.subtitle)
+                    Text("\(session.launchDestination.subtitle)\n\(session.otpCopyAction.subtitle)")
                 }
                 .listRowBackground(MailTheme.surface)
 

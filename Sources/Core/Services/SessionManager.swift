@@ -16,6 +16,7 @@ final class SessionManager {
     private let undoDelayKey = "mailbox.undo_send_seconds"
     private let notifyOTPKey = "mailbox.notify.otp"
     nonisolated static let otpCopyActionDefaultsKey = "mailbox.otp_copy_action"
+    nonisolated static let launchDestinationDefaultsKey = "mailbox.launch_destination"
 
     var serverURL: String {
         didSet { UserDefaults.standard.set(serverURL, forKey: serverURLKey) }
@@ -41,6 +42,10 @@ final class SessionManager {
         didSet { Self.saveOTPCopyAction(otpCopyAction) }
     }
 
+    var launchDestination: LaunchDestination {
+        didSet { Self.saveLaunchDestination(launchDestination) }
+    }
+
     private(set) var isAuthenticated: Bool = false
     private(set) var me: V1MeResponse?
     private(set) var capabilities: V1CapabilitiesResponse?
@@ -63,6 +68,7 @@ final class SessionManager {
         let savedNotify = UserDefaults.standard.object(forKey: notifyOTPKey) as? Bool
         self.notifyImportantInBackground = savedNotify ?? true
         self.otpCopyAction = Self.loadOTPCopyAction()
+        self.launchDestination = Self.loadLaunchDestination()
 
         if let ensured = try? keyManager.ensurePublicKeyBase64URL() {
             self.publicKeyBase64URL = ensured.publicKey
@@ -79,6 +85,22 @@ final class SessionManager {
 
     nonisolated static func saveOTPCopyAction(_ action: OTPCopyAction, defaults: UserDefaults = .standard) {
         defaults.set(action.rawValue, forKey: otpCopyActionDefaultsKey)
+    }
+
+    nonisolated static func loadLaunchDestination(defaults: UserDefaults = .standard) -> LaunchDestination {
+        defaults.string(forKey: launchDestinationDefaultsKey)
+            .flatMap(LaunchDestination.init(rawValue:)) ?? .glance
+    }
+
+    nonisolated static func saveLaunchDestination(_ dest: LaunchDestination, defaults: UserDefaults = .standard) {
+        defaults.set(dest.rawValue, forKey: launchDestinationDefaultsKey)
+    }
+
+    var effectiveLaunchDestination: LaunchDestination {
+        GlancePresentation.effectiveLaunchDestination(
+            preference: launchDestination,
+            aiGlanceCapEnabled: capabilities?.aiGlance?.enabled
+        )
     }
 
     var dashboardTokensURL: URL? {
@@ -212,6 +234,7 @@ final class SessionManager {
         self.undoSendSeconds = 8
         self.notifyImportantInBackground = true
         self.otpCopyAction = .markRead
+        self.launchDestination = .glance
 
         self.publicKeyBase64URL = "BExamplePublicKeyForScreenshotDemoMode00000000000000000000000000000000000000000000000"
         self.keyStorageKind = .keychainP256

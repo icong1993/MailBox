@@ -21,11 +21,12 @@ MailBox 是为自托管部署的 `cloudflare-mail-assistant` 打造的原生 iOS
 ```mermaid
 flowchart TB
     subgraph UI["Sources/UI (SwiftUI + ClassicChrome)"]
-        Mailboxes["MailboxesView<br/>智能邮箱与来源渠道"]
-        List["MessageListView<br/>分类条 · 搜索 · 手势 · 批量"]
+        Glance["GlanceView / GlanceHeroCard / GlanceMiniBar<br/>AI 速览首页 · 摘要跳转 · 待办闭环"]
+        Mailboxes["MailboxesView<br/>置顶 AI 速览 · 智能邮箱与来源渠道"]
+        List["MessageListView<br/>顶部速览条 · 分类 · 搜索 · 手势"]
         Detail["ThreadDetailView<br/>会话流 · AI卡 · 净化WebView · QuickLook"]
         Compose["ComposeView & DraftDock<br/>写信 · AI起草/润色 · 附件 · 撤销发送"]
-        Settings["Settings & RulesManager<br/>配对信息 · 别名映射 · 规则同步"]
+        Settings["Settings & RulesManager<br/>启动入口 · 配对信息 · 别名映射 · 规则同步"]
     end
 
     subgraph Core["Sources/Core (纯 Swift 业务逻辑)"]
@@ -138,7 +139,8 @@ MAIL-SIG-V1
 
 ### 5.2 核心交互亮点
 
-- **三栏自适应导航**：`NavigationSplitView` 在 iPhone 折叠为经典的「邮箱总览 → 邮件列表 → 会话详情」Push 栈，在 iPad 原生展开为三栏工作台。
+- **AI 速览闭环与全局突出入口**：默认优先进入「AI 速览」页面（支持在设置切换为「焦点收件箱」或「邮箱总览」），同步在邮箱总览顶部置顶 `GlanceHeroCard` 摘要卡、在收件列表顶部内嵌 `GlanceMiniBar`；速览页支持 24 小时 / 3 天 / 7 天窗口切换、摘要跳转胶囊（兼容服务端动态投影后隐藏过时摘要）、`需要跟进` 单封直达与一键标已读、`可略过` 折叠降噪批操作，以及待办完成后通过可操作 Toast 一键将关联未读邮件标为已读。
+- **三栏自适应导航**：`NavigationSplitView` 在 iPhone 折叠为经典的「邮箱总览 → AI 速览 / 邮件列表 → 会话详情」Push 栈，在 iPad 原生展开为三栏工作台。
 - **验证码零跳转复制**：列表行直接渲染 `KeyInfoBadgesView`，轻点验证码胶囊立即写入剪贴板、触发轻触觉反馈并显示顶部 Toast，无需点进正文。
 - **安全 HTML 沙盒渲染**：`SanitizedHTMLWebView` 关闭页面 JavaScript、注入严格 CSP（`default-src 'none'`）、自适应内容高度并随系统浅色/深色主题切换样式；外链统一交由 `SFSafariViewController` 打开；默认遵守服务端防追踪净化策略，当 `hasRemoteImages == true` 时展示「已阻止加载远程追踪图片 · 载入图片」横幅。
 - **Draft Dock 与 Undo Send**：撰写页支持一键最小化吸附于底部草稿坞，随时切回其他邮件查阅上下文；点击发送进入 `OutboxQueue` 本地倒计时队列（默认 8 秒，可在设置调整 0/5/8/10 秒），撤回时自动恢复编辑态，真正提交时附带稳定 `Idempotency-Key` 防止弱网重发。

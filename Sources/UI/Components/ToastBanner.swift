@@ -3,6 +3,8 @@ import SwiftUI
 struct ToastBanner: View {
     let message: String
     var isError: Bool = false
+    var actionTitle: String? = nil
+    var onAction: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 8) {
@@ -13,6 +15,23 @@ struct ToastBanner: View {
                 .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(MailTheme.ink)
                 .lineLimit(2)
+
+            if let actionTitle, !actionTitle.isEmpty, let onAction {
+                Button {
+                    onAction()
+                } label: {
+                    Text(actionTitle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(MailTheme.accent)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            MailTheme.accentSoft,
+                            in: RoundedRectangle(cornerRadius: MailTheme.Radius.badge, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
