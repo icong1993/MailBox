@@ -234,7 +234,8 @@ struct ThreadDetailView: View {
                 let origin = ForwardOrigin.detect(
                     toAddress: primaryMessage.toAddress,
                     gmailAlias: app.session.gmailAlias,
-                    outlookAlias: app.session.outlookAlias
+                    outlookAlias: app.session.outlookAlias,
+                    neteaseAlias: app.session.neteaseAlias
                 )
                 OriginBadge(origin: origin, style: .pill)
 

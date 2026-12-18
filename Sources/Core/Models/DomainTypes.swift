@@ -331,6 +331,7 @@ enum AiTone: String, Codable, CaseIterable, Identifiable, Sendable {
 enum ForwardOrigin: String, CaseIterable, Hashable, Identifiable, Sendable {
     case gmail
     case outlook
+    case netease163
     case direct
 
     var id: String { rawValue }
@@ -339,18 +340,27 @@ enum ForwardOrigin: String, CaseIterable, Hashable, Identifiable, Sendable {
         switch self {
         case .gmail: return "Gmail"
         case .outlook: return "Outlook"
+        case .netease163: return "163 邮箱"
         case .direct: return "域名直收"
         }
     }
 
-    static func detect(toAddress: String, gmailAlias: String, outlookAlias: String) -> ForwardOrigin {
+    static func detect(
+        toAddress: String,
+        gmailAlias: String,
+        outlookAlias: String,
+        neteaseAlias: String = ""
+    ) -> ForwardOrigin {
         let lower = toAddress.lowercased()
         let g = gmailAlias.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let o = outlookAlias.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let n = neteaseAlias.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !g.isEmpty && lower.contains(g) { return .gmail }
         if !o.isEmpty && lower.contains(o) { return .outlook }
+        if !n.isEmpty && lower.contains(n) { return .netease163 }
         if lower.contains("gmail") { return .gmail }
         if lower.contains("outlook") { return .outlook }
+        if lower.contains("163") { return .netease163 }
         return .direct
     }
 }

@@ -134,9 +134,27 @@ final class MailBoxTests: XCTestCase {
         )
         XCTAssertEqual(
             ForwardOrigin.detect(
-                toAddress: "hi@example.com",
+                toAddress: "assistant-163@example.com",
+                gmailAlias: "assistant-gmail@example.com",
+                outlookAlias: "assistant-outlook@example.com",
+                neteaseAlias: "assistant-163@example.com"
+            ),
+            .netease163
+        )
+        XCTAssertEqual(
+            ForwardOrigin.detect(
+                toAddress: "assistant-163@example.com",
                 gmailAlias: "assistant-gmail@example.com",
                 outlookAlias: "assistant-outlook@example.com"
+            ),
+            .netease163
+        )
+        XCTAssertEqual(
+            ForwardOrigin.detect(
+                toAddress: "hi@example.com",
+                gmailAlias: "assistant-gmail@example.com",
+                outlookAlias: "assistant-outlook@example.com",
+                neteaseAlias: "assistant-163@example.com"
             ),
             .direct
         )

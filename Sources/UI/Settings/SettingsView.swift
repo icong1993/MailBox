@@ -38,6 +38,9 @@ struct SettingsView: View {
                     TextField("Outlook 转发别名", text: $session.outlookAlias, prompt: Text("assistant-outlook@example.com"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    TextField("163 邮箱转发别名", text: $session.neteaseAlias, prompt: Text("assistant-163@example.com"))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
                 .listRowBackground(MailTheme.surface)
 

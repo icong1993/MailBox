@@ -176,7 +176,8 @@ struct MessageListView: View {
         let origin = ForwardOrigin.detect(
             toAddress: msg.toAddress,
             gmailAlias: app.session.gmailAlias,
-            outlookAlias: app.session.outlookAlias
+            outlookAlias: app.session.outlookAlias,
+            neteaseAlias: app.session.neteaseAlias
         )
         let row = MessageRowView(
             message: msg,
@@ -593,6 +594,7 @@ struct MessageListView: View {
             senderFilter: activeSender,
             gmailAlias: app.session.gmailAlias,
             outlookAlias: app.session.outlookAlias,
+            neteaseAlias: app.session.neteaseAlias,
             searchQuery: searchText
         )) ?? []
     }

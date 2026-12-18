@@ -492,6 +492,7 @@ final class MailDatabase: @unchecked Sendable {
         senderFilter: String? = nil,
         gmailAlias: String = "",
         outlookAlias: String = "",
+        neteaseAlias: String = "",
         searchQuery: String = "",
         now: Date = Date()
     ) throws -> [MessageEntity] {
@@ -586,7 +587,8 @@ final class MailDatabase: @unchecked Sendable {
                     ForwardOrigin.detect(
                         toAddress: $0.toAddress,
                         gmailAlias: gmailAlias,
-                        outlookAlias: outlookAlias
+                        outlookAlias: outlookAlias,
+                        neteaseAlias: neteaseAlias
                     ) == originFilter
                 }
             }

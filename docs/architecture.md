@@ -5,7 +5,7 @@
 MailBox 是为自托管部署的 `cloudflare-mail-assistant` 打造的原生 iOS 邮件客户端。项目整体建立在既有基建与现实约束之上：
 
 1. **后端零改造**：上游 `cloudflare-mail-assistant` 保持原样部署，看板 `/dashboard*` 受 Cloudflare Access 保护，`/api/v1/*` 不经过 Access，直接通过 `MAIL-SIG-V1` 设备公钥签名鉴权。客户端完全消费现有 `/api/v1/*` 契约，不侵入服务端源码。
-2. **一期聚焦单源（CF 助手）**：Gmail / Outlook 当前已通过旁路转发规则把副本投递至专用域名别名，一期客户端直接对接 CF 助手，通过收信别名识别来源（`Gmail` / `Outlook` / `个人域名直收`），天然规避多账号并列导致的重复邮件与双倍红点问题；多邮箱直连与去重融合留作 v2.0 演进。
+2. **一期聚焦单源（CF 助手）**：Gmail / Outlook / 163 邮箱当前已通过旁路转发规则把副本投递至专用域名别名，一期客户端直接对接 CF 助手，通过收信别名识别来源（`Gmail` / `Outlook` / `163 邮箱` / `个人域名直收`），天然规避多账号并列导致的重复邮件与双倍红点问题；多邮箱直连与去重融合留作 v2.0 演进。
 3. **彻底远离 Liquid Glass**：目标真机运行最新 iOS（iOS 26），但明确拒绝 Liquid Glass 悬浮玻璃视觉。采用 `UIDesignRequiresCompatibility = true` + 哑光实色经典设计系统双重保障。
 4. **免费自签与云端构建约束**：
    - 无 Apple Developer 付费账号，通过 GitHub Actions 云端无签名打包 `.ipa`，真机经 SideStore（`LocalDevVPN`）自签安装与每 7 天续签；

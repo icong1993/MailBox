@@ -278,6 +278,12 @@ enum MailTheme {
                     ? UIColor(red: 0.361, green: 0.639, blue: 1.000, alpha: 1) // #5CA3FF
                     : UIColor(red: 0.114, green: 0.392, blue: 0.729, alpha: 1) // #1D64BA
             })
+        case .netease163:
+            return Color(uiColor: UIColor { tc in
+                tc.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.949, green: 0.408, blue: 0.424, alpha: 1) // #F2686C
+                    : UIColor(red: 0.784, green: 0.086, blue: 0.114, alpha: 1) // #C8161D
+            })
         case .direct:
             return Color(uiColor: UIColor { tc in
                 tc.userInterfaceStyle == .dark

@@ -13,6 +13,7 @@ final class SessionManager {
     private let serverURLKey = "mailbox.server_url"
     private let gmailAliasKey = "mailbox.alias.gmail"
     private let outlookAliasKey = "mailbox.alias.outlook"
+    private let neteaseAliasKey = "mailbox.alias.netease163"
     private let undoDelayKey = "mailbox.undo_send_seconds"
     private let notifyOTPKey = "mailbox.notify.otp"
     nonisolated static let otpCopyActionDefaultsKey = "mailbox.otp_copy_action"
@@ -28,6 +29,10 @@ final class SessionManager {
 
     var outlookAlias: String {
         didSet { UserDefaults.standard.set(outlookAlias, forKey: outlookAliasKey) }
+    }
+
+    var neteaseAlias: String {
+        didSet { UserDefaults.standard.set(neteaseAlias, forKey: neteaseAliasKey) }
     }
 
     var undoSendSeconds: Int {
@@ -63,6 +68,7 @@ final class SessionManager {
         self.serverURL = UserDefaults.standard.string(forKey: serverURLKey) ?? ""
         self.gmailAlias = UserDefaults.standard.string(forKey: gmailAliasKey) ?? ""
         self.outlookAlias = UserDefaults.standard.string(forKey: outlookAliasKey) ?? ""
+        self.neteaseAlias = UserDefaults.standard.string(forKey: neteaseAliasKey) ?? ""
         let savedUndo = UserDefaults.standard.object(forKey: undoDelayKey) as? Int
         self.undoSendSeconds = savedUndo ?? 8
         let savedNotify = UserDefaults.standard.object(forKey: notifyOTPKey) as? Bool
@@ -231,6 +237,7 @@ final class SessionManager {
         self.serverURL = "https://mail.example.com"
         self.gmailAlias = "assistant-gmail@example.com"
         self.outlookAlias = "assistant-outlook@example.com"
+        self.neteaseAlias = "assistant-163@example.com"
         self.undoSendSeconds = 8
         self.notifyImportantInBackground = true
         self.otpCopyAction = .markRead

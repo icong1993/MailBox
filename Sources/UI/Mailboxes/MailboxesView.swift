@@ -55,6 +55,12 @@ struct MailboxesView: View {
                         showsDivider: true
                     )
                     originGroupRow(
+                        destination: .origin(.netease163),
+                        title: "163 邮箱转发",
+                        dotColor: MailTheme.color(for: .netease163),
+                        showsDivider: true
+                    )
+                    originGroupRow(
                         destination: .origin(.direct),
                         title: "个人域名直收",
                         dotColor: MailTheme.color(for: .direct),
